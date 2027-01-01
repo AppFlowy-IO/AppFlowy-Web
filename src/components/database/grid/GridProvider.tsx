@@ -14,6 +14,12 @@ import { useDatabaseHistoryScopeContext } from '@/components/database/DatabaseHi
 import { useDatabaseHistoryScope } from '@/components/database/databaseHistoryScopeCoordinator';
 import {
   createGridInteractionStore,
+  DASHBOARD_WIDGET_GRID_OPTIONS,
+  DEFAULT_GRID_OPTIONS,
+  DOCUMENT_GRID_OPTIONS,
+  type GridOptions,
+  GridOptionsContext,
+  useGridOptions,
   GridContext,
   GridHydrationContext,
   GridInteractionContext,
@@ -53,21 +59,35 @@ function getPropertyEditorRowKey(rows: RenderRow[], openedFrom?: string) {
   return firstRowKey;
 }
 
-export const GridProvider = (props: GridProviderProps) => {
+export const GridProvider = ({ options, ...props }: GridProviderProps & { options?: GridOptions }) => {
   const inheritedHistoryScope = useDatabaseHistoryScopeContext();
+  const { isDashboardWidget, isDocumentBlock, embeddedHeight, paddingStart, paddingEnd } = useDatabaseContext();
+  // Resolve legacy database host props once. Rows and cells only consume the resulting options.
+  const config = useMemo(() => {
+    if (options) return options;
+    const preset = isDashboardWidget
+      ? DASHBOARD_WIDGET_GRID_OPTIONS
+      : isDocumentBlock
+      ? DOCUMENT_GRID_OPTIONS
+      : DEFAULT_GRID_OPTIONS;
 
-  if (inheritedHistoryScope) {
-    return (
-      <GridProviderContent
-        {...props}
-        activateHistoryScope={inheritedHistoryScope.activateHistoryScope}
-        historyScopeId={inheritedHistoryScope.historyScopeId}
-        ownsHistoryScope={false}
-      />
-    );
-  }
+    return { ...preset, viewport: { ...preset.viewport, height: embeddedHeight, paddingStart, paddingEnd } };
+  }, [options, isDashboardWidget, isDocumentBlock, embeddedHeight, paddingStart, paddingEnd]);
 
-  return <StandaloneGridProvider {...props} />;
+  return (
+    <GridOptionsContext.Provider value={config}>
+      {inheritedHistoryScope ? (
+        <GridProviderContent
+          {...props}
+          activateHistoryScope={inheritedHistoryScope.activateHistoryScope}
+          historyScopeId={inheritedHistoryScope.historyScopeId}
+          ownsHistoryScope={false}
+        />
+      ) : (
+        <StandaloneGridProvider {...props} />
+      )}
+    </GridOptionsContext.Provider>
+  );
 };
 
 function StandaloneGridProvider(props: GridProviderProps) {
@@ -99,7 +119,8 @@ function GridProviderContent({
   const setActivePropertyId = useCallback((fieldId?: string, rowKey?: string) => {
     setActiveProperty(fieldId ? { fieldId, rowKey } : undefined);
   }, []);
-  const { isDocumentBlock, activeViewId } = useDatabaseContext();
+  const { activeViewId } = useDatabaseContext();
+  const isDocumentBlock = useGridOptions().viewport.scroll === 'inner';
   // Each database view owns independent transient interaction state.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const interactionStore = useMemo(() => createGridInteractionStore(), [activeViewId]);

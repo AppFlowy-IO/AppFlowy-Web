@@ -30,7 +30,7 @@ const mockT = (key: string, options?: Record<string, unknown>) => {
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
 jest.mock('slate-react', () => ({ useReadOnly: () => mockReadOnly, useSlateStatic: () => mockEditor }));
-jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => true }));
+jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => true, useCurrentWorkspaceIdOptional: () => undefined }));
 jest.mock('@/components/app/hooks/useServerInfo', () => ({
   useIsOfficialHosted: () => true,
   useServerHostingMode: () => 'cloud',
@@ -138,7 +138,7 @@ describe('AI transcript summary UI with the real generation hook and Yjs documen
     const generate = screen.getByRole('button', { name: 'Generate summary' });
 
     expect(screen.getByRole('textbox').parentElement?.contains(generate)).toBe(true);
-    expect(screen.getByRole('button', { name: 'Summary' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Summary' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
     fireEvent.click(generate);
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1));

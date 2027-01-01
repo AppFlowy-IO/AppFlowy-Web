@@ -6,7 +6,7 @@ import { expect, type Page, type Request } from '@playwright/test';
 import { mockEmojiStylesheet } from './emoji-stylesheet';
 import { fixtureHTML, test as base } from './integrations-server';
 
-import type { IntegrationConnection, IntegrationProvider } from '../../src/application/integrations/types';
+import type { IntegrationConnection, IntegrationProvider, OAuthProvider } from '../../src/application/integrations/types';
 
 export const CLOUD_ORIGIN = 'https://cloud.connections.test';
 export const PROVIDER_ORIGIN = 'https://provider.connections.test';
@@ -208,11 +208,13 @@ export const test = base.extend<{ connectionApp: ConnectionApp }>({
   },
 });
 
-export async function startConnection(page: Page, provider: IntegrationProvider): Promise<Page> {
+export async function startConnection(page: Page, provider: OAuthProvider): Promise<Page> {
   await page.getByRole('button', { name: 'Add connection', exact: true }).click();
   const popupOpened = page.waitForEvent('popup');
 
-  await page.getByRole('menuitem', { name: provider === 'google-drive' ? 'Google Drive' : 'Google Calendar' }).click();
+  const names = { 'google-drive': 'Google Drive', 'google-calendar': 'Google Calendar', 'outlook-calendar': 'Outlook Calendar' };
+
+  await page.getByRole('menuitem', { name: names[provider] }).click();
   const popup = await popupOpened;
 
   await expect(popup.getByRole('heading', { name: 'Test provider consent' })).toBeVisible();

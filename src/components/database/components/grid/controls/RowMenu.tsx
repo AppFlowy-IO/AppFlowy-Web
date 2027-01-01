@@ -7,23 +7,14 @@ import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import type { useHoverControlsActions } from '@/components/database/components/grid/controls/HoverControls.hooks';
 import { useHoverControlsContext } from '@/components/database/components/grid/controls/HoverControlsContext';
-import { DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import { Progress } from '@/components/ui/progress';
+import { useGridOptions } from '@/components/database/grid/useGridContext';
+import { GridRowMenuContent, type RowMenuAction } from './GridRowMenuContent';
 
 /**
  * The row's menu. Its row mounts it only while it is open, so a closed menu
  * costs nothing; the delete confirm it opens lives with the row's controls,
  * which outlive the menu (W8).
  */
-interface RowMenuAction {
-  testId: string;
-  label: string;
-  icon: typeof UpIcon;
-  loading?: boolean;
-  /** A returned promise keeps the menu open until it settles. */
-  onSelect: () => void | Promise<void>;
-}
-
 function RowMenu({
   actions: rowActions,
   onClose,
@@ -35,6 +26,8 @@ function RowMenu({
   onDelete: () => void;
 }) {
   const { t } = useTranslation();
+  const { rows } = useGridOptions();
+  const deleteRowConfirmation = rows?.deleteConfirmation;
   const { onAddRowBelow, onDuplicateRow, onAddRowAbove, addAboveLoading, addBelowLoading, duplicateLoading } =
     rowActions;
 
@@ -43,6 +36,7 @@ function RowMenu({
   const actions = useMemo(
     (): RowMenuAction[] => [
       {
+        action: 'insertAbove',
         testId: 'row-menu-insert-above',
         label: t('grid.row.insertRecordAbove'),
         icon: UpIcon,
@@ -54,6 +48,7 @@ function RowMenu({
         },
       },
       {
+        action: 'insertBelow',
         testId: 'row-menu-insert-below',
         label: t('grid.row.insertRecordBelow'),
         icon: PlusIcon,
@@ -65,6 +60,7 @@ function RowMenu({
         },
       },
       {
+        action: 'duplicate',
         testId: 'row-menu-duplicate',
         label: t('grid.row.duplicate'),
         icon: DuplicateIcon,
@@ -72,8 +68,9 @@ function RowMenu({
         onSelect: onDuplicateRow,
       },
       {
+        action: 'delete',
         testId: 'row-menu-delete',
-        label: t('grid.row.delete'),
+        label: deleteRowConfirmation?.label ?? t('grid.row.delete'),
         icon: DeleteIcon,
         onSelect: () => {
           onDelete();
@@ -83,6 +80,7 @@ function RowMenu({
     ],
     [
       t,
+      deleteRowConfirmation,
       addAboveLoading,
       addBelowLoading,
       duplicateLoading,
@@ -95,27 +93,11 @@ function RowMenu({
     ]
   );
 
-  return (
-    <DropdownMenuContent side={'right'} onCloseAutoFocus={(e) => e.preventDefault()}>
-      <DropdownMenuGroup>
-        {actions.map((item) => (
-          <DropdownMenuItem
-            key={item.label}
-            data-testid={item.testId}
-            onSelect={async (e) => {
-              e.preventDefault();
-              if (item.loading) return;
-              await item.onSelect();
-              onClose();
-            }}
-          >
-            {item.loading ? <Progress variant={'primary'} /> : <item.icon />}
-            {item.label}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuGroup>
-    </DropdownMenuContent>
-  );
+  const available = rowActions.canInsert
+    ? actions
+    : actions.filter(({ action }) => action !== 'insertAbove' && action !== 'insertBelow');
+
+  return <GridRowMenuContent actions={available} onClose={onClose} menu={rows?.menu} />;
 }
 
 export default RowMenu;

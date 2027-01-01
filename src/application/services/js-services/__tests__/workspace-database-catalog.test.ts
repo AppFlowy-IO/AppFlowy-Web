@@ -4,6 +4,7 @@ import { getTokenParsed } from '@/application/session/token';
 import { ViewLayout } from '@/application/types';
 
 import {
+  databaseCatalogViewToView,
   getDatabaseContainerEntries,
   getDatabaseIdFromWorkspaceCatalog,
   getDatabasePrimaryView,
@@ -122,6 +123,16 @@ describe('workspace database catalog', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('carries a source kind only on the container when projecting a catalog into folder views', () => {
+    const [container, tab] = database.views;
+    const project = (view: typeof container) =>
+      databaseCatalogViewToView(database.database_id, { ...view, database_kind: 'meeting' });
+
+    expect(project(container).extra?.database_kind).toBe('meeting');
+    expect(project(tab).extra).not.toHaveProperty('database_kind');
+    expect(databaseCatalogViewToView(database.database_id, container).extra).not.toHaveProperty('database_kind');
   });
 
   it('resolves a view mapping from IndexedDB without requesting the server', async () => {

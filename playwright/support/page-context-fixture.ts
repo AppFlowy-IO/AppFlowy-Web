@@ -55,12 +55,12 @@ async function primaryField(request: APIRequestContext, token: string, workspace
 }
 
 export async function addFixtureTitledRow(
-  request: APIRequestContext, token: string, workspace: string, database: string, title: string,
+  request: APIRequestContext, token: string, workspace: string, database: string, title: string, document?: string,
 ): Promise<string> {
   const field = await primaryField(request, token, workspace, database);
 
   return apiPost<string>(request, token, `/api/workspace/${workspace}/database/${database}/row`, {
-    cells: { [field]: title }, parse_link_as_link_preview: false,
+    cells: { [field]: title }, document, parse_link_as_link_preview: false,
   });
 }
 

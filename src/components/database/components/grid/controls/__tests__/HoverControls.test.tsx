@@ -20,6 +20,7 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('../HoverControls.hooks', () => ({
   useHoverControlsActions: () => ({
+    canInsert: true,
     addAboveLoading: false,
     addBelowLoading: false,
     onAddRowAbove: jest.fn(),

@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react';
-import { useState, type ReactNode } from 'react';
+import { useContext, useState, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 
-import type { PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
+import { type PagePreviewOptions, RowPeekPreviewContext } from '@/components/app/contexts/AppNavigationContext';
 
 import { AppContextConsumer } from '../AppContextConsumer';
 
@@ -40,6 +40,10 @@ jest.mock('@/components/app/ViewModal', () => ({
 
 const side: PagePreviewOptions = { placement: 'side' };
 
+function GridHost() {
+  return <div data-testid='grid-host'>{useContext(RowPeekPreviewContext)}</div>;
+}
+
 function shell(openModalViewId?: string, previewOptions?: PagePreviewOptions) {
   return (
     <MemoryRouter>
@@ -50,6 +54,7 @@ function shell(openModalViewId?: string, previewOptions?: PagePreviewOptions) {
         closeModal={jest.fn()}
       >
         Chat
+        <GridHost />
       </AppContextConsumer>
     </MemoryRouter>
   );
@@ -70,6 +75,16 @@ describe('AppContextConsumer', () => {
     expect(await modal()).toBe('page, mount 1');
     rerender(shell());
     expect(await modal()).toBe('closed, mount 1');
+  });
+
+  it('mounts a meeting row only inside Grid’s peek host while leaving ordinary previews alone', async () => {
+    const { rerender } = render(shell('database', { placement: 'side', rowId: 'meeting', rowPeek: true }));
+
+    expect(await modal()).toBe('database, mount 1');
+    expect(screen.getByTestId('grid-host').contains(screen.getByTestId('modal'))).toBe(true);
+    rerender(shell('document', side));
+    expect(await modal()).toContain('document');
+    expect(screen.getByTestId('grid-host').childElementCount).toBe(0);
   });
 
   it('starts a fresh side panel for another source, and keeps it when the same one is chosen again', async () => {

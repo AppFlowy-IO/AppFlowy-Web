@@ -533,12 +533,13 @@ export async function approveTurnGuestToMember(workspaceId: string, code: string
   );
 }
 
-export async function getMentionableUsers(workspaceId: string) {
+export async function getMentionableUsers(workspaceId: string, signal?: AbortSignal) {
   const url = `/api/workspace/${workspaceId}/mentionable-person`;
   const payload = await executeAPIRequest<{
     persons: MentionablePerson[];
   }>(() =>
-    getAxios()?.get<APIResponse<{ persons: MentionablePerson[] }>>(url)
+    getAxios()?.get<APIResponse<{ persons: MentionablePerson[] }>>(url, signal ? { signal, timeout: 15_000, skipResponseCache: true } : undefined),
+    { suppressResponseDataLogging: true }
   );
 
   return payload.persons.map((person) => ({

@@ -73,6 +73,16 @@ describe('useHoverControlsActions in a grouped Grid', () => {
     duplicateRow.mockReset();
   });
 
+  it('guards insertion actions in Created time groups', async () => {
+    const { result } = renderHook(() => useHoverControlsActions('row-b', 'created', 'today', FieldType.CreatedTime), {
+      wrapper: createWrapper(),
+    });
+
+    await act(() => result.current.onAddRowAbove());
+    await act(() => result.current.onAddRowBelow());
+    expect(newRow).not.toHaveBeenCalled();
+  });
+
   it('prefills the group cell when inserting above or below a grouped row', async () => {
     const { result } = renderHook(() => useHoverControlsActions('row-b', 'status', 'todo'), {
       wrapper: createWrapper(),

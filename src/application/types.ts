@@ -254,9 +254,12 @@ export interface AIMeetingBlockData extends BlockData {
   date?: string | number;
   audio_file_path?: string;
   recording_state?: string;
+  web_recording_id?: string;
   summary_template?: string;
   summary_detail?: string;
   summary_language?: string;
+  summary_language_explicit?: boolean;
+  speaker_labels?: boolean;
   transcript_id?: string;
   transcript_language?: string;
   transcription_type?: string;
@@ -2157,6 +2160,9 @@ export interface SpaceInfo {
  * Used to track database container views and their children.
  */
 export interface DatabaseViewExtra {
+  /** A dedicated source database keeps its kind on the folder container. */
+  database_kind?: string;
+
   /** Database heading mentions. The envelope is valid only while its text matches the page name. */
   title_rich_text?: string;
 
@@ -2182,6 +2188,10 @@ export interface DatabaseViewExtra {
    * authoritative copy, mirrored on the database view map (WP05).
    */
   dashboard_owner?: string;
+
+  /** A dashboard source can have a grid layout without being a selectable tab. */
+  linked_dashboard_source?: boolean;
+
   /** Folder ID of the Responses grid created alongside this Form. */
   form_responses_view_id?: string;
 }
@@ -2245,6 +2255,8 @@ export interface View {
   has_children?: boolean;
   /** Authoritative space marker returned by newer folder-view APIs. */
   is_space?: boolean;
+  /** Creator UID. Legacy cached JSON may contain a rounded number. */
+  created_by?: string | number | null;
   is_published: boolean;
   is_private: boolean;
   /** Whether this view is currently in the user's favorites. Synced via the folder. */
@@ -2665,6 +2677,8 @@ export interface ViewComponentProps {
 
 export interface CreatePagePayload {
   layout: ViewLayout;
+  /** Opt into the server's empty meeting Grid and default row template. */
+  database_kind?: 'meeting';
   /** A full-page database in a document has a page link instead of an embedded block. */
   is_embedded?: boolean;
   name?: string;
@@ -2901,6 +2915,7 @@ export enum SettingMenuItem {
   MEMBERS = 'MEMBERS',
   MANAGE_DATA = 'MANAGE_DATA',
   CONNECTIONS = 'CONNECTIONS',
+  MEETING_NOTES = 'MEETING_NOTES',
   /** Connect and manage AI apps through the AppFlowy MCP server. */
   AI_APPS = 'AI_APPS',
   SITES = 'SITES',

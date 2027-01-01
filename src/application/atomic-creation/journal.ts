@@ -13,10 +13,6 @@ const inFlight = new Set<string>();
 // Every record this tab writes is stamped after this; older ones were left by an earlier page load.
 const pageLoadedAt = Date.now();
 
-function isFromEarlierPageLoad(record: AtomicCreationRecord): boolean {
-  return record.createdAt < pageLoadedAt;
-}
-
 export class AtomicCreationPendingError extends ClientValidationError {
   readonly requestId: string;
   readonly recordId: string;
@@ -94,11 +90,23 @@ export async function listPendingAtomicCreations(owner: AtomicCreationOwner): Pr
   return records;
 }
 
-/**
- * A reload abandons unfinished page creations instead of offering them for retry. If the server
- * applied one, the page already reaches the outline through folder sync. Row-page records stay:
- * they can hold staged edits, and opening the row recovers them.
- */
+function discardOnReload(record: AtomicCreationRecord): boolean {
+  if (record.createdAt >= pageLoadedAt) return false;
+  if (record.kind !== 'database') return record.kind === 'document' || record.kind === 'database-page';
+
+  // Folder sync recovers ordinary pages. A meeting source still needs its
+  // aggregate link, so keep its exact command even if the ACK was lost.
+  try {
+    const request = parseAtomicCreationRequest(record as AtomicCreationRecord<'database'>);
+
+    return request.extra?.database_kind !== 'meeting';
+  } catch {
+    // A malformed old page command cannot be recovered and must not block cleanup.
+    return true;
+  }
+}
+
+/** Retained records are recovered only by an explicit action, never by reconnect. */
 export async function discardPageCreationsFromEarlierLoads(workspaceId: string): Promise<void> {
   const session = captureTokenSession();
   const userId = session.userId;
@@ -110,10 +118,7 @@ export async function discardPageCreationsFromEarlierLoads(workspaceId: string):
     await db.atomic_creation
       .where('[serverUrl+userId+workspaceId]')
       .equals([serverUrl, userId, workspaceId])
-      .filter((record) =>
-        (record.kind === 'document' || record.kind === 'database' || record.kind === 'database-page') &&
-        isFromEarlierPageLoad(record)
-      )
+      .filter(discardOnReload)
       .delete();
   });
 }

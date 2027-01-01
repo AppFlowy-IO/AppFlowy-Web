@@ -8,6 +8,8 @@ export interface MockServerInfo {
   enable_database_history?: boolean;
   ai_enabled: boolean;
   enable_meeting?: boolean;
+  enable_meeting_coordination?: boolean;
+  supports_meeting_grid?: boolean;
   enable_server_prompts?: boolean;
   enable_atomic_creation?: boolean;
   enable_atomic_creation_defaults?: boolean;

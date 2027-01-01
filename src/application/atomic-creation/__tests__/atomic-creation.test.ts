@@ -6,8 +6,10 @@ import { deserialize, serialize } from 'v8';
 import { WEB_CLIENT_REPORTED_VERSION } from '@/application/compatibility/client-version';
 import { db, rotateDatabaseStorageFence } from '@/application/db';
 import { userFriendlyErrorMessage } from '@/application/errors/error-message';
+import { linkMeetingDatabase } from '@/application/integrations/meeting-aggregate';
 import { hasPendingAtomicRowFirstBody } from '@/application/row-document/atomic-first-body';
 import { postAtomicCreation } from '@/application/services/js-services/http/atomic-creation-api';
+import { postRowCreation } from '@/application/services/js-services/http/atomic-row-creation-api';
 import { getAxios, initAPIService } from '@/application/services/js-services/http/core';
 import * as hydration from '@/application/services/js-services/http/created-page-hydration';
 import { createDefaultPage, recoverDefaultPage } from '@/application/services/js-services/http/page-default-creation';
@@ -18,6 +20,7 @@ import { updateServerInfo } from '@/utils/server-info';
 import {
   atomicRead,
   captureAtomicCreationOwner,
+  discardPageCreationsFromEarlierLoads,
   findPendingAtomicCreation,
   listPendingAtomicCreations,
   parseAtomicCreationRequest,
@@ -33,6 +36,7 @@ import {
 
 let mockWorkspace = 'workspace';
 let mockSessionGeneration = 0;
+jest.mock('@/application/integrations/meeting-aggregate', () => ({ linkMeetingDatabase: jest.fn() }));
 jest.mock('@/application/sync-outbox', () => ({
   purgeAllOutbox: jest.fn(() => Promise.resolve()),
   getCurrentOutboxSession: (workspace: string) =>
@@ -395,6 +399,43 @@ it('guards the final adapter after an asynchronous request interceptor changes w
   expect(send).not.toHaveBeenCalled();
 });
 
+it.each(['before', 'after'])('checks cancellation up to the first row dispatch (cancel %s send)', async (when) => {
+  let dispatched = false;
+  const controller = new AbortController();
+  const owner = captureAtomicCreationOwner('workspace', () => {
+    if (!dispatched && controller.signal.aborted) throw new Error('Launch cancelled');
+  });
+  const onDispatch = jest.fn(() => { dispatched = true; });
+  const id = getAxios()!.interceptors.request.use(async (config) => {
+    await Promise.resolve();
+    if (when === 'before') controller.abort();
+    return config;
+  });
+
+  send.mockImplementationOnce(async (config: InternalAxiosRequestConfig) => {
+    expect(dispatched).toBe(true);
+    controller.abort();
+    return reply(config, receipt);
+  });
+  try {
+    const result = postRowCreation(
+      { ...owner, onDispatch }, 'database/db/row', {}, new AbortController().signal, Date.now() + 30_000
+    );
+
+    if (when === 'before') {
+      await expect(result).rejects.toBeDefined();
+      expect(onDispatch).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    } else {
+      await expect(result).resolves.toEqual(receipt);
+      expect(onDispatch).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    getAxios()!.interceptors.request.eject(id);
+  }
+});
+
 it('preserves the command owner across a valid access-token refresh', async () => {
   saveGoTrueAuth(JSON.stringify(token('user', true)));
   const owner = captureAtomicCreationOwner('workspace');
@@ -568,8 +609,7 @@ it('does not activate a late read or invalidate a replacement account on old 401
   expect(send).toHaveBeenCalledTimes(1);
 });
 
-it('discards only page creations from an earlier page load on reload', async () => {
-  const { discardPageCreationsFromEarlierLoads } = await import('..');
+it('discards ordinary page creations from an earlier page load on reload', async () => {
   const saved = (kind: string, logicalTarget: string, createdAt: number, workspaceId = 'workspace') => ({
     id: JSON.stringify([server, 'user', workspaceId, kind, logicalTarget]),
     serverUrl: server,
@@ -578,7 +618,7 @@ it('discards only page creations from an earlier page load on reload', async () 
     kind,
     logicalTarget,
     requestId: `request-${kind}-${logicalTarget}-${workspaceId}`,
-    requestJson: '{}',
+    requestJson: JSON.stringify({ request_id: `request-${kind}-${logicalTarget}-${workspaceId}` }),
     state: 'pending' as const,
     createdAt,
   });
@@ -586,6 +626,7 @@ it('discards only page creations from an earlier page load on reload', async () 
   await db.atomic_creation.bulkAdd([
     saved('document', 'old-page', 0),
     saved('database', 'old-database', 0),
+    { ...saved('database', 'malformed', 0), requestJson: '{' },
     saved('database-page', 'old-dashboard', 0),
     saved('row-document', 'old-row-page', 0),
     saved('database-view', 'old-view', 0),
@@ -601,6 +642,60 @@ it('discards only page creations from an earlier page load on reload', async () 
     'old-view',
     'other-workspace-page',
   ]);
+});
+
+it.each(['pending', 'committed'] as const)('keeps a %s meeting source across reload until explicitly retried', async (state) => {
+  const owner = captureAtomicCreationOwner('workspace');
+  const request: CreateDefaultDatabasePageRequest = {
+    schema_version: 'v1', request_id: command.request_id, parent_view_id: command.parent_view_id,
+    name: 'Team meetings', container_id: command.view_id, extra: { database_kind: 'meeting' },
+    database: {
+      database_id: '00000000-0000-4000-8000-000000000004',
+      view_id: '00000000-0000-4000-8000-000000000005',
+      layout: DatabaseViewLayout.Grid, name: 'Grid', embedded: false,
+      initial_row_ids: [], responses_view_id: null, timezone_id: null,
+    },
+  };
+  const result = { view_id: request.container_id, database_id: request.database.database_id };
+  const tab = { ...result, view_id: request.database.view_id };
+
+  jest.mocked(linkMeetingDatabase).mockClear();
+  if (state === 'pending') send.mockRejectedValueOnce(new Error('lost ACK'));
+  send.mockImplementationOnce(async (config) =>
+    reply(config, { request_id: request.request_id, outcome: state === 'pending' ? 'already_applied' : 'applied', result })
+  );
+  await expect(runAtomicCreation({
+    owner, kind: 'database', request, logicalTarget: tab.view_id,
+    hydrate: async () => { throw new Error('interrupted'); },
+  })).rejects.toThrow();
+  const [record] = await listPendingAtomicCreations(owner);
+
+  expect(record.state).toBe(state);
+  await db.atomic_creation.update(record.id, { createdAt: 0 });
+  db.close();
+  await db.open();
+  await discardPageCreationsFromEarlierLoads(owner.workspaceId);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(linkMeetingDatabase).not.toHaveBeenCalled();
+  expect(await findPendingAtomicCreation(owner, 'database', tab.view_id)).toMatchObject({ state, requestJson: record.requestJson });
+  const verify = jest.spyOn(hydration, 'verifyCreatedPage').mockResolvedValue(tab);
+
+  try {
+    await expect(createDefaultPage(owner.workspaceId, request.parent_view_id, {
+      layout: ViewLayout.Grid, database_kind: 'meeting', name: request.name,
+    })).resolves.toEqual(tab);
+    expect(send).toHaveBeenCalledTimes(state === 'pending' ? 2 : 1);
+    for (const [config] of send.mock.calls) {
+      expect(config.url).toBe('/api/workspace/workspace/v2/page-view/database/default');
+      expect(config.data).toBe(record.requestJson);
+    }
+    expect(verify).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ request, selectedViewId: tab.view_id }));
+    expect(linkMeetingDatabase).toHaveBeenCalledTimes(1);
+    expect(linkMeetingDatabase).toHaveBeenCalledWith(owner.workspaceId, tab.database_id, tab.view_id);
+    expect(await listPendingAtomicCreations(owner)).toEqual([]);
+  } finally {
+    verify.mockRestore();
+  }
 });
 
 it('prevents a concurrent explicit recovery from sending', async () => {

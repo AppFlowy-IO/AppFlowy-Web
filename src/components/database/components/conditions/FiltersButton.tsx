@@ -3,11 +3,9 @@ import { useTranslation } from 'react-i18next';
 
 import { useFiltersSelector, useConditionsReadOnly } from '@/application/database-yjs';
 import { useAddFilter } from '@/application/database-yjs/dispatch';
-import { ReactComponent as FilterIcon } from '@/assets/icons/filter.svg';
+import { DatabaseConditionButton } from '@/components/database/components/conditions/DatabaseConditionButton';
 import PropertiesMenu from '@/components/database/components/conditions/PropertiesMenu';
 import { FILTER_EXCLUDED_FIELD_TYPES } from '@/components/database/components/filters/filter-field-types';
-import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 import { useConditionsContext } from './context';
 
@@ -57,38 +55,15 @@ function FiltersButton({ compact = false }: { compact?: boolean }) {
       asChild
     >
       <div>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              aria-label={t('grid.settings.filter')}
-              variant={'ghost'}
-              size={compact ? 'icon-sm' : 'icon'}
-              data-testid={'database-actions-filter'}
-              onClick={(e) => {
-                e.stopPropagation();
-                // Desktop parity: an open bar always collapses first; otherwise
-                // no filters → open the field picker, filters → reveal the bar.
-                if (expanded) {
-                  toggleExpanded?.();
-                  return;
-                }
-
-                if (readOnly || filters.length > 0) {
-                  toggleExpanded?.();
-                } else {
-                  setOpen(true);
-                }
-              }}
-              style={{
-                color: active ? 'var(--icon-info-thick)' : undefined,
-              }}
-              type='button'
-            >
-              <FilterIcon aria-hidden='true' className={'h-5 w-5'} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{t('grid.settings.filter')}</TooltipContent>
-        </Tooltip>
+        <DatabaseConditionButton
+          kind='filter'
+          compact={compact}
+          active={active}
+          expanded={expanded}
+          readOnly={readOnly}
+          toggleExpanded={toggleExpanded}
+          openPicker={() => setOpen(true)}
+        />
       </div>
     </PropertiesMenu>
   );

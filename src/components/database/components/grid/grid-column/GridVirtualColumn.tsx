@@ -10,6 +10,7 @@ import { GridColumnType, RenderColumn } from '@/components/database/components/g
 import { getRenderRowKey, RenderRow, RenderRowType } from '@/components/database/components/grid/grid-row';
 import {
   useGridInteractionActions,
+  useGridOptions,
   useIsGridCellActive,
   useIsGridRowHovered,
 } from '@/components/database/grid/useGridContext';
@@ -59,6 +60,7 @@ function GridVirtualColumn({
   const isHoverRow = hovered && !isActiveCell;
 
   const primaryCell = Boolean(columnData.isPrimary && rowData.rowId);
+  const openPrimary = useGridOptions().rows?.openPrimary;
   const showActions = primaryCell && isHoverRow;
   // Wrapped rows must keep their height as the pointer moves across the grid.
   const reserveActionSpace = primaryCell && (isHoverRow || columnData.wrap);
@@ -80,6 +82,7 @@ function GridVirtualColumn({
       key={column.key}
       data-is-primary={columnData.isPrimary}
       onClick={(e) => {
+        if (primaryCell && openPrimary) return;
         if (readOnly) return;
         if (disableRelationRollupEdit) return;
         if (

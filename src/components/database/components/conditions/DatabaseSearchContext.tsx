@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { DatabaseSearchQueryContext } from '@/application/database-yjs/context';
+import { DatabaseSearchQueryContext, DatabaseSearchRowIdsContext } from '@/application/database-yjs/context';
 
 export interface ClearSearchOptions {
   /** Move the focus to the Search button once the field has collapsed ("Clear search"). */
@@ -8,6 +8,7 @@ export interface ClearSearchOptions {
 }
 
 interface DatabaseSearchContextValue {
+  searchingDocuments: boolean;
   /** The committed query (debounced and trimmed by the header field). */
   query: string;
   setQuery: (query: string) => void;
@@ -20,6 +21,7 @@ interface DatabaseSearchContextValue {
 }
 
 const defaultValue: DatabaseSearchContextValue = {
+  searchingDocuments: false,
   query: '',
   setQuery: () => undefined,
   clearSearch: () => undefined,
@@ -37,6 +39,8 @@ export interface DatabaseSearchProviderProps {
    * Feed keep their card-level search and leave the row search empty.
    */
   applyToRows?: boolean;
+  /** Optional host-scoped matches in addition to the native cell search. */
+  searchRowDocuments?: (query: string, signal: AbortSignal) => Promise<ReadonlySet<string>>;
   /** A change clears the query (a dashboard widget passes its Edit mode). */
   resetKey?: unknown;
   /**
@@ -62,6 +66,7 @@ interface SearchState {
 export function DatabaseSearchProvider({
   activeViewId,
   applyToRows = false,
+  searchRowDocuments,
   resetKey,
   onActiveChange,
   children,
@@ -95,15 +100,36 @@ export function DatabaseSearchProvider({
       })),
     [activeViewId]
   );
+  // Bind a response to one search attempt, including a repeated query after clearing.
+  const lookup = useMemo(
+    () => (applyToRows && query && searchRowDocuments ? { query, searchRowDocuments } : undefined),
+    [applyToRows, query, searchRowDocuments]
+  );
+  const [result, setResult] = useState<{ lookup: NonNullable<typeof lookup>; ids?: ReadonlySet<string> }>();
+
+  useEffect(() => {
+    if (!lookup) return;
+    const controller = new AbortController();
+    const finish = (ids?: ReadonlySet<string>) => {
+      if (!controller.signal.aborted) setResult({ lookup, ids });
+    };
+
+    // Offline and older servers retain the local cell search.
+    void lookup.searchRowDocuments(lookup.query, controller.signal).then(finish, () => finish());
+    return () => controller.abort();
+  }, [lookup]);
+
+  const searchingDocuments = Boolean(lookup && result?.lookup !== lookup);
   const value = useMemo(
     () => ({
+      searchingDocuments,
       query,
       setQuery,
       clearSearch,
       clearToken: state.clearToken,
       focusSearchToken: state.focusSearchToken,
     }),
-    [clearSearch, query, setQuery, state.clearToken, state.focusSearchToken]
+    [clearSearch, query, searchingDocuments, setQuery, state.clearToken, state.focusSearchToken]
   );
 
   useEffect(() => {
@@ -136,7 +162,9 @@ export function DatabaseSearchProvider({
   return (
     <DatabaseSearchContext.Provider value={value}>
       <DatabaseSearchQueryContext.Provider value={applyToRows ? query : ''}>
-        {children}
+        <DatabaseSearchRowIdsContext.Provider value={result?.lookup === lookup ? result?.ids : undefined}>
+          {children}
+        </DatabaseSearchRowIdsContext.Provider>
       </DatabaseSearchQueryContext.Provider>
     </DatabaseSearchContext.Provider>
   );

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none">
+  <defs>
+    <linearGradient id="cloud" x1="10" y1="4" x2="10" y2="16" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#80D2FF"/>
+      <stop offset=".5" stop-color="#00B5FF"/>
+      <stop offset="1" stop-color="#0078C0"/>
+    </linearGradient>
+  </defs>
+  <path d="M5.25 16a4.25 4.25 0 0 1-.72-8.44A5.75 5.75 0 0 1 15.5 8a4 4 0 0 1-.5 8z" fill="url(#cloud)"/>
+</svg>

@@ -3,12 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 
+import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import { filterOwnedTabViewIds } from '@/application/database-yjs/dashboard-owned-views';
 import { publishDatabasePageSelection } from '@/application/database-yjs/database-page-state';
 import { PageService, ViewService } from '@/application/services/domains';
 import { SyncContext } from '@/application/services/js-services/sync-protocol';
 import { View, ViewComponentProps, ViewLayout, YDatabase, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
-import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import {
   isDashboardOwnedView,
   isDatabaseContainer,
@@ -35,6 +35,7 @@ import { useUnlistedDatabaseTabReadOnly } from '@/components/app/hooks/useUnlist
 import { Database } from '@/components/database';
 import { loadDashboard } from '@/components/database/dashboard/load';
 import { useContainerVisibleViewIds } from '@/components/database/hooks';
+import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
 import { Button } from '@/components/ui/button';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 import { Log } from '@/utils/log';
@@ -45,6 +46,8 @@ type DatabaseViewProps = ViewComponentProps & {
   /** The tab and row to show while the URL belongs to the page beside this one. */
   panelSearch?: URLSearchParams;
   setPanelSearch?: SetPanelSearch;
+  /** Show the row in Grid's own peek when another page owns the list. */
+  onCloseRowPeek?: () => void;
   bindViewSync?: (doc: ViewComponentProps['doc']) => SyncContext | null;
   /** Only the main page owns the app header's selected database tab. */
   isRouteView?: boolean;
@@ -82,7 +85,7 @@ async function upgradeDatabaseContainerWithRetry(workspaceId: string, databasePa
 }
 
 function DatabaseView(props: DatabaseViewProps) {
-  const { viewMeta, uploadFile, panelSearch, setPanelSearch } = props;
+  const { viewMeta, uploadFile, panelSearch, setPanelSearch, onCloseRowPeek, navigateToView } = props;
   const { t } = useTranslation();
   const [routeSearch, setRouteSearch] = useSearchParams();
   const search = panelSearch ?? routeSearch;
@@ -295,12 +298,13 @@ function DatabaseView(props: DatabaseViewProps) {
 
   const handleNavigateToRow = useCallback(
     (rowId: string) => {
+      if (onCloseRowPeek) return navigateToView?.(activeViewId || databasePageId, rowId);
       setSearch((prev) => {
         prev.set('r', rowId);
         return prev;
       });
     },
-    [setSearch]
+    [activeViewId, databasePageId, navigateToView, onCloseRowPeek, setSearch]
   );
 
   const rowId = search.get('r') || undefined;
@@ -520,6 +524,7 @@ function DatabaseView(props: DatabaseViewProps) {
   }, [doc?.guid, databasePageId]);
 
   const skeleton = useMemo(() => {
+    if (onCloseRowPeek) return <RowPeekPending onClose={onCloseRowPeek} />;
     if (rowId) {
       return <DocumentSkeleton />;
     }
@@ -539,7 +544,7 @@ function DatabaseView(props: DatabaseViewProps) {
       default:
         return <ComponentLoading />;
     }
-  }, [rowId, viewMeta.layout]);
+  }, [onCloseRowPeek, rowId, viewMeta.layout]);
 
   // A dashboard page's code is one lazy chunk (`DashboardPageScope` in
   // `DatabaseViews`): it downloads while the document loads, so the page
@@ -567,7 +572,7 @@ function DatabaseView(props: DatabaseViewProps) {
             ? 'calc(100vh - 48px)'
             : undefined,
       }}
-      className={'relative flex h-full w-full flex-col'}
+      className={onCloseRowPeek ? 'contents' : 'relative flex h-full w-full flex-col'}
     >
       {rowId ? null : (
         <>
@@ -611,6 +616,7 @@ function DatabaseView(props: DatabaseViewProps) {
             props.canEditMobileCalendar && !readOnlyTab && !findView(outline ?? [], activeViewId)?.is_locked
           }
           rowId={rowId}
+          shareResources={onCloseRowPeek ? false : undefined}
           showActions={true}
           onChangeView={handleChangeView}
           onOpenRowPage={handleNavigateToRow}

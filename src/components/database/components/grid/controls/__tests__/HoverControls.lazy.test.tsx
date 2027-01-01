@@ -46,6 +46,7 @@ jest.mock('@/application/database-yjs/dispatch', () => ({
 
 jest.mock('../HoverControls.hooks', () => ({
   useHoverControlsActions: () => ({
+    canInsert: true,
     addAboveLoading: false,
     addBelowLoading: false,
     duplicateLoading: false,

@@ -9,6 +9,7 @@ import { createDatabaseDoc } from '@/components/database/dashboard/__tests__/das
 import { WidgetCompositionProvider } from '@/components/database/dashboard/WidgetCompositionProvider';
 import DatabaseViews from '@/components/database/DatabaseViews';
 import { useGridGrouping } from '@/components/database/grid/GridGroupingContext';
+import { DEFAULT_GRID_OPTIONS } from '@/components/database/grid/useGridContext';
 import { useListGrouping } from '@/components/database/list/ListGroupingContext';
 
 // Keep the search provider, grouping providers and row selectors real. Only
@@ -54,10 +55,11 @@ jest.mock('src/components/database/components/conditions/DatabaseConditions', ()
 
 it.each([
   ['page grid', DatabaseViewLayout.Grid, false],
+  ['embedded grid', DatabaseViewLayout.Grid, false],
   ['page list', DatabaseViewLayout.List, false],
   ['widget grid', DatabaseViewLayout.Grid, true],
   ['widget list', DatabaseViewLayout.List, true],
-] as const)('filters and restores rows through the %s search provider', async (_label, layout, isDashboardWidget) => {
+] as const)('filters and restores rows through the %s search provider', async (label, layout, isDashboardWidget) => {
   const fixture = createDatabaseDoc({
     id: 'search-database',
     views: [{ id: 'search-view', name: 'Search', layout, createdAt: '100' }],
@@ -84,10 +86,30 @@ it.each([
     workspaceId: 'workspace-id',
     isDashboardWidget,
   };
+  const embedded = label === 'embedded grid';
+  const searchRowDocuments = jest.fn(async (query: string) => new Set(query === 'missing' ? ['row-beta'] : []));
   const { unmount } = render(
     <WidgetCompositionProvider>
       <DatabaseContext.Provider value={context}>
-        <DatabaseViews activeViewId='search-view' databasePageId='search-view' onChangeView={jest.fn()} />
+        <DatabaseViews
+          activeViewId='search-view'
+          databasePageId='search-view'
+          onChangeView={jest.fn()}
+          embeddedGrid={
+            embedded
+              ? {
+                  options: DEFAULT_GRID_OPTIONS,
+                  searchRowDocuments,
+                  render: (body) => (
+                    <>
+                      <SearchControls />
+                      {body}
+                    </>
+                  ),
+                }
+              : undefined
+          }
+        />
       </DatabaseContext.Provider>
     </WidgetCompositionProvider>
   );
@@ -96,10 +118,11 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'Search alpha' }));
   await waitFor(() => expect(screen.getByTestId('visible-rows').textContent).toBe('row-alpha'));
   fireEvent.click(screen.getByRole('button', { name: 'Search missing' }));
-  await waitFor(() => expect(screen.getByTestId('visible-rows').textContent).toBe(''));
+  await waitFor(() => expect(screen.getByTestId('visible-rows').textContent).toBe(embedded ? 'row-beta' : ''));
   fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
   await waitFor(() => expect(screen.getByTestId('visible-rows').textContent).toBe('row-alpha,row-beta'));
 
+  expect(searchRowDocuments).toHaveBeenCalledTimes(embedded ? 2 : 0);
   unmount();
   Object.values(rowMap).forEach((doc) => doc.destroy());
   fixture.doc.destroy();

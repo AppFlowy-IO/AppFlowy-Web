@@ -5,7 +5,7 @@ import { useActiveRowPage } from '@/application/row-document/row-page-state';
 import { AIChatProvider } from '@/components/ai-chat/AIChatProvider';
 import { AppOverlayProvider } from '@/components/app/app-overlay/AppOverlayProvider';
 import { useAppViewId, useCurrentWorkspaceId, useEventEmitter } from '@/components/app/app.hooks';
-import type { PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
+import { type PagePreviewOptions, RowPeekPreviewContext } from '@/components/app/contexts/AppNavigationContext';
 import { RequestAccessError } from '@/components/app/hooks/useWorkspaceData';
 import RequestAccess from '@/components/app/landing-pages/RequestAccess';
 import { InlineCommentComposer } from '@/components/inline-comment/InlineCommentComposer';
@@ -26,6 +26,18 @@ interface AppContextConsumerProps {
 export const AppContextConsumer: React.FC<AppContextConsumerProps> = memo(
   ({ children, requestAccessError, openModalViewId, previewOptions, closeModal }) => {
     const sidePanel = previewOptions?.placement === 'side';
+    const preview = (
+      <Suspense>
+        <ViewModal
+          // Each source starts with a fresh panel. A dialog stays mounted to animate its closing.
+          key={sidePanel ? openModalViewId : undefined}
+          open={!!openModalViewId}
+          viewId={openModalViewId}
+          previewOptions={previewOptions}
+          onClose={closeModal}
+        />
+      </Suspense>
+    );
 
     return (
       <AIChatProvider>
@@ -34,19 +46,10 @@ export const AppContextConsumer: React.FC<AppContextConsumerProps> = memo(
               to register, otherwise selecting text there offers no comment entry.
               Comments open where the side panel is, so a page in the panel has none. */}
           <InlineCommentScope openModalViewId={sidePanel ? undefined : openModalViewId}>
-            {requestAccessError ? <RequestAccess error={requestAccessError} /> : children}
-            {
-              <Suspense>
-                <ViewModal
-                  // Each source starts with a fresh panel. A dialog stays mounted to animate its closing.
-                  key={sidePanel ? openModalViewId : undefined}
-                  open={!!openModalViewId}
-                  viewId={openModalViewId}
-                  previewOptions={previewOptions}
-                  onClose={closeModal}
-                />
-              </Suspense>
-            }
+            <RowPeekPreviewContext.Provider value={previewOptions?.rowPeek ? preview : null}>
+              {requestAccessError ? <RequestAccess error={requestAccessError} /> : children}
+            </RowPeekPreviewContext.Provider>
+            {!previewOptions?.rowPeek && preview}
             <InlineCommentComposer />
           </InlineCommentScope>
           {<OpenClient />}

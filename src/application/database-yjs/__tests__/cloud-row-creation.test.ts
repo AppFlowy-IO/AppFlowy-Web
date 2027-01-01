@@ -21,8 +21,8 @@ import { CloudRowCreationIntent, createCloudRow, prepareDefaultRowRequest } from
 import { decodeCreatedRowCollab, encodeCreationCollab } from '../creation/encoded-collab';
 import { CreatedRowReceipt, DefaultRowRequest } from '../creation/row-creation-types';
 import * as templateGraph from '../creation/row-template-graph';
-import * as templateSubmission from '../creation/submit-template-row';
 import { readPersistedDatabaseSource } from '../creation/source-readiness';
+import * as templateSubmission from '../creation/submit-template-row';
 import { FieldType, RowMetaKey } from '../database.type';
 import { initialDatabaseRow } from '../row';
 import { getMetaIdMap } from '../row_meta';
@@ -307,6 +307,7 @@ it.each(['database', 'documents only'] as const)('checks the prepared row copy b
       clock.mockReturnValue(Date.now() + 60000);
       decide(true);
     }
+
     await expect(creation).resolves.toBe(f.intent.rowId);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(submit.mock.calls[0][5]).toBeGreaterThan(Date.now());
@@ -360,6 +361,28 @@ it('creates and registers a row without restore-state checks', async () => {
     expect(f.registerRow).toHaveBeenCalledTimes(1);
     expect(atomicRead).not.toHaveBeenCalled();
     expect(collabFullSyncBatch).not.toHaveBeenCalled();
+  } finally {
+    f.cleanup();
+  }
+});
+
+it('lets the caller reject an expired reservation after preflight and before sending a row', async () => {
+  const f = fixture();
+  const onDispatch = jest.fn(() => { throw new Error('Reservation expired'); });
+
+  jest.mocked(postDefaultRowCreation).mockImplementationOnce(async (owner) => {
+    expect(onDispatch).not.toHaveBeenCalled();
+    owner.assertCurrent();
+    owner.onDispatch?.();
+    throw new Error('Unexpected transport');
+  });
+
+  try {
+    await expect(createCloudRow({ ...f.intent, onDispatch })).rejects.toThrow('Reservation expired');
+    expect(onDispatch).toHaveBeenCalledTimes(1);
+    expect(postDefaultRowCreation).toHaveBeenCalledTimes(1);
+    expect(f.registerRow).not.toHaveBeenCalled();
+    expect(f.orders()).toEqual([]);
   } finally {
     f.cleanup();
   }

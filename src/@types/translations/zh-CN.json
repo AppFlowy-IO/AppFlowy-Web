@@ -1676,6 +1676,10 @@
     },
     "menuName": "文档",
     "aiMeeting": {
+      "openInAppFlowy": "在 AppFlowy 中打开",
+      "transcriptionOptions": "转录选项",
+      "startInBrowser": "在浏览器中开始",
+      "startInBrowserHint": "适合面对面会议。仅录制麦克风收音。",
       "titleDefault": "会议",
       "tab": {
         "summary": "摘要",

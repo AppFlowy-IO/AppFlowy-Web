@@ -9,6 +9,8 @@ export interface AtomicCreationOwner {
   readonly userId: string;
   readonly workspaceId: string;
   assertCurrent(): void;
+  /** Optional write hook, invoked immediately before the transport sends each attempt. */
+  onDispatch?(): void;
 }
 
 function serverUrl(): string {

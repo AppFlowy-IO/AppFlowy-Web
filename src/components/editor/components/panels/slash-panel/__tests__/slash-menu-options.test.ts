@@ -54,6 +54,7 @@ describe('slash-menu-options', () => {
       option({ key: 'linkedChart' }),
       option({ key: 'outline' }),
       option({ key: 'askAIAnything' }),
+      option({ key: 'aiMeetingNote', label: 'AI Meeting Note', keywords: ['meeting', 'minutes', 'record'] }),
       option({ key: 'aiTranscript', label: 'AI transcript', keywords: ['transcription', 'meeting', 'audio', 'video'] }),
       option({ key: 'video' }),
       option({ key: 'pdf' }),
@@ -66,8 +67,15 @@ describe('slash-menu-options', () => {
       expect(result.map((item) => item.key)).toEqual(['text', 'video', 'pdf', 'dateOrReminder']);
     });
 
-    it('finds AI transcript from its media and meeting keywords outside nested blocks', () => {
-      ['transcript', 'transcription', 'meeting', 'audio'].forEach((searchText) => {
+    it('offers both meeting commands outside tables and meetings', () => {
+      expect(filterSlashMenuOptions(options, { searchText: 'meeting' }).map((item) => item.key)).toEqual([
+        'aiMeetingNote', 'aiTranscript',
+      ]);
+      expect(filterSlashMenuOptions(options, { searchText: 'minutes' }).map((item) => item.key)).toEqual(['aiMeetingNote']);
+    });
+
+    it('finds AI transcript from its media keywords outside nested blocks', () => {
+      ['transcript', 'transcription', 'audio'].forEach((searchText) => {
         expect(filterSlashMenuOptions(options, { searchText }).map((item) => item.key)).toEqual(['aiTranscript']);
       });
     });

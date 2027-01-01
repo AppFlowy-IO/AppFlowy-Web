@@ -33,8 +33,10 @@ import {
 import { openRowSubDocument } from '@/application/view-loader';
 import { useCurrentWorkspaceIdOptional } from '@/components/app/app.hooks';
 import { DashboardWidgetContext, WIDGET_VIEW_ID } from '@/components/database/__tests__/DashboardWidgetContext';
+import { RowSidePeekContext } from '@/components/database/row-peek/RowPeekLoading';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 
+import { RowCommentList } from '../comment/RowCommentList';
 import { DatabaseRowSubDocument } from '../DatabaseRowSubDocument';
 
 Object.assign(globalThis, { TextEncoder });
@@ -48,6 +50,12 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/components/database/components/template/ApplyTemplate', () => ({ ApplyTemplate: () => null }));
+jest.mock('../comment/RowCommentContext', () => ({
+  RowCommentProvider: ({ children }: { children: React.ReactNode }) => children,
+  useRowCommentData: () => ({ comments: [], openComments: [], loading: true }),
+}));
+jest.mock('../comment/RowCommentItem', () => () => null);
+jest.mock('../comment/AddCommentInput', () => () => null);
 
 jest.mock('@/application/database-yjs', () => ({
   ...jest.requireActual('@/application/database-yjs'),
@@ -292,6 +300,45 @@ describe('DatabaseRowSubDocument', () => {
   afterEach(() => {
     expect(mockCheckIfRowDocumentExists).not.toHaveBeenCalled();
     jest.useRealTimers();
+  });
+
+  it.each([50, 300])('shows one delayed indicator for the side peek body while comments load (%dms)', async (delay) => {
+    jest.useFakeTimers();
+    const read = createDeferred<YDoc>();
+    const body = new Y.Doc({ guid: 'meeting-note' }) as YDoc;
+
+    configureRowDocumentTest({
+      documentIds: { row: body.guid },
+      cachedDocs: new Map([[body.guid, body]]),
+      loadRowDocument: jest.fn(() => read.promise),
+      createRowDocument: jest.fn(),
+    });
+    render(
+      <RowSidePeekContext.Provider value>
+        <RowCommentList rowId='row' />
+        <DatabaseRowSubDocument rowId='row' />
+      </RowSidePeekContext.Provider>
+    );
+    await act(flushAsyncWork);
+    expect(screen.getByText('rowComment.comments')).toBeTruthy();
+    expect(screen.queryByText('...')).toBeNull();
+    expect(screen.queryByTestId('editor-skeleton')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+    act(() => {
+      jest.advanceTimersByTime(delay);
+    });
+    expect(screen.queryAllByRole('status')).toHaveLength(delay >= 200 ? 1 : 0);
+
+    await act(async () => {
+      Y.applyUpdate(body, createRowDocumentState(body.guid));
+      read.resolve(body);
+      await flushAsyncWork();
+    });
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(screen.getByTestId('row-document-editor')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it.each([false, true])('reopens a persisted empty row document without repair (readOnly=%s)', async (readOnly) => {

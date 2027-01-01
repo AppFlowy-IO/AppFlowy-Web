@@ -10,6 +10,7 @@ import {
   useFieldsSelector,
   useReadOnly,
 } from '@/application/database-yjs';
+import { canCreateRowInGroup } from '@/application/database-yjs/database.type';
 import type { Row } from '@/application/database-yjs';
 import { useReorderRowDispatch } from '@/application/database-yjs/dispatch';
 import { groupTakesNewRows } from '@/application/page-verification/grouping';
@@ -230,7 +231,9 @@ function ListContent() {
                   remainingCount={groupRemainingRowCount}
                 />
               ) : null}
-              {!readOnly && groupTakesNewRows(grouping.fieldType, group.id) ? (
+              {!readOnly &&
+              canCreateRowInGroup(grouping.fieldType) &&
+              groupTakesNewRows(grouping.fieldType, group.id) ? (
                 <ListGroupFooter fieldId={grouping.fieldId} groupId={group.id} />
               ) : null}
             </>

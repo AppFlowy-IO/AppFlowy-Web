@@ -1,6 +1,6 @@
 import CircularProgress from '@mui/material/CircularProgress';
 import TextareaAutosize from '@mui/material/TextareaAutosize';
-import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element, Node } from 'slate';
 import { useReadOnly, useSlateStatic } from 'slate-react';
@@ -12,13 +12,15 @@ import { BlockType } from '@/application/types';
 import { ReactComponent as TranscriptIcon } from '@/assets/icons/ai_meeting_transcript_tab.svg';
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_notes.svg';
 import { ReactComponent as SummaryIcon } from '@/assets/icons/ai_summary_tab.svg';
-import { AIMeetingNode, EditorElementProps } from '@/components/editor/editor.type';
+import { ReactComponent as TriangleDownIcon } from '@/assets/icons/triangle_down.svg';
 import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
+import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
+import { AIMeetingNode, EditorElementProps } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-import { initializeMeetingSections } from './ai-meeting.import';
+import { initializeMeetingSections, isLiveMeeting } from './ai-meeting.import';
 import {
   buildCopyText,
   COPY_META,
@@ -40,6 +42,8 @@ import { AIMeetingLanguageBanner } from './AIMeetingLanguageBanner';
 import { AIMeetingMoreMenu } from './AIMeetingMoreMenu';
 import { AIMeetingRecording } from './AIMeetingRecording';
 import { AIMeetingSummaryErrorBanner } from './AIMeetingSummaryErrorBanner';
+import { useMeetingRecording } from './MeetingRecorderContext';
+import { MeetingSpeakerProvider } from './MeetingSpeakerContext';
 import { RegenerateMenu } from './RegenerateMenu';
 import { useAIMeetingClipboard } from './useAIMeetingClipboard';
 import { useAIMeetingImport } from './useAIMeetingImport';
@@ -90,6 +94,7 @@ export const AIMeetingBlock = memo(
       const { t } = useTranslation();
       const editor = useSlateStatic() as YjsEditor;
       const slateReadOnly = useReadOnly();
+      const isTemplate = useIsTemplateDocument(editor.sharedRoot?.doc);
       const meetingEnabled = useMeetingEnabled();
       const readOnly = slateReadOnly || editor.isElementReadOnly(node as unknown as Element);
       const data = node.data ?? {};
@@ -108,6 +113,25 @@ export const AIMeetingBlock = memo(
         },
         [ref]
       );
+
+      // Match Desktop's LayoutBuilder at the block boundary. The tab row
+      // loses space to padding, and resizing side peek need not resize the window.
+      const [compact, setCompact] = useState(false);
+      const startWithTabRef = useRef<(() => void) | null>(null);
+      const [startSlot, setStartSlot] = useState<HTMLDivElement | null>(null);
+      const [transcriptSlot, setTranscriptSlot] = useState<HTMLDivElement | null>(null);
+
+      useLayoutEffect(() => {
+        const block = containerRef.current;
+
+        if (!block || typeof ResizeObserver === 'undefined') return;
+        const measure = () => setCompact(block.offsetWidth <= 480);
+        const observer = new ResizeObserver(measure);
+
+        measure();
+        observer.observe(block, { box: 'border-box' });
+        return () => observer.disconnect();
+      }, []);
 
       // --- Title ---
       const storedTitle = typeof data.title === 'string' ? data.title.trim() : '';
@@ -191,75 +215,86 @@ export const AIMeetingBlock = memo(
         meetingEnabled,
       });
 
-      const isEmptyMeeting = !data.transcript_id && !hasSummary && !hasSource;
+      const canTranscribe = regenerate.isAIEnabled && meetingEnabled;
+      const [localCapture, setCapturing] = useState(false);
+      const transcriptBlockId = (sectionNodes.transcriptNode as { blockId?: string } | undefined)?.blockId;
+      const meeting = useMeetingRecording(
+        editor,
+        viewId,
+        node.blockId,
+        transcriptBlockId,
+        data.web_recording_id,
+        !readOnly && !isTemplate,
+        hasTranscript,
+        regenerate.handleTranscriptReady,
+        canTranscribe
+      );
+      const capturing = localCapture || meeting.capturing;
+      const recording = capturing || isLiveMeeting(data);
+      const isEmptyMeeting = !data.transcript_id && !data.audio_file_path && !hasSummary && !hasSource;
+      // Both imports and live capture add Transcript to Flutter's saved tab order.
+      const transcriptTabIndex = getFlutterTabKeys({ summary: summaryHasBlocks, transcript: true }).indexOf('transcript');
       const importer = useAIMeetingImport({
         blockId: node.blockId,
         data,
-        transcriptBlockId: (sectionNodes.transcriptNode as { blockId?: string } | undefined)?.blockId,
-        // Flutter's Transcript position once the imported transcript exists.
-        transcriptTabIndex: getFlutterTabKeys({ summary: summaryHasBlocks, transcript: true }).indexOf('transcript'),
+        transcriptBlockId,
+        transcriptTabIndex,
         hasTranscript,
         isEmptyMeeting,
         readOnly,
-        enabled: regenerate.isAIEnabled && meetingEnabled,
+        enabled: canTranscribe && !capturing,
         onFinished: () => {
           void regenerate.handleTranscriptReady();
         },
       });
-      const showWelcome = isEmptyMeeting && !importer.busy && !regenerate.isRegeneratingSummary;
+      const canStartRecording =
+        importer.available && !importer.busy && !recording && !regenerate.isRegeneratingSummary &&
+        !data.transcript_id && !data.audio_file_path && !hasTranscript && !hasSummary;
+      const showWelcome =
+        isEmptyMeeting && !recording && !data.show_notes_directly && !importer.busy && !regenerate.isRegeneratingSummary;
 
       // --- Tabs ---
-      const availableTabs = useMemo(() => {
-        return TAB_DEFS.filter((tab) => {
-          if (tab.key === 'summary') {
-            return Boolean(sectionNodes.summaryNode) &&
-              (hasSummary || regenerate.isRegeneratingSummary || (hasSource && !importer.busy && !readOnly));
-          }
-
-          if (tab.key === 'transcript') {
-            return Boolean(sectionNodes.transcriptNode) && (hasTranscript || importer.busy || Boolean(data.transcript_id));
-          }
-
-          return Boolean(sectionNodes.notesNode);
-        });
-      }, [sectionNodes, importer.busy, data.transcript_id, regenerate.isRegeneratingSummary, hasSummary, hasTranscript, hasSource, readOnly]);
-
-      // Flutter's `show_notes_directly` only skips its welcome screen; it never hides these tabs.
-      const showTabs = !showWelcome && availableTabs.length > 1;
-      const fallbackTab = availableTabs[0] ?? TAB_DEFS[1];
       // `selected_tab_index` is a position in Flutter's tabs. As in Flutter, work running or pending
       // here counts toward the tab it fills: summary generation or its error keeps Summary, and an
       // import or transcript job keeps Transcript.
       const flutterSummaryTab = summaryHasBlocks || regenerate.isRegeneratingSummary || Boolean(regenerate.summaryError);
-      const flutterTranscriptTab = hasTranscript || hasSummary || importer.busy || Boolean(data.transcript_id);
+      const showTranscriptTab = recording || hasTranscript || importer.busy || Boolean(data.transcript_id);
+      const flutterTranscriptTab = showTranscriptTab || hasSummary;
       const flutterTabs = useMemo(
         () => getFlutterTabKeys({ summary: flutterSummaryTab, transcript: flutterTranscriptTab }),
         [flutterSummaryTab, flutterTranscriptTab]
       );
+      // Do not insert a blank Summary tab for prefilled calendar attendees.
+      // Only offer sections we can render, including on partially synced pages.
+      const availableTabs = useMemo(() => TAB_DEFS.filter(({ key }) => {
+        if (key === 'summary') return Boolean(sectionNodes.summaryNode) && flutterSummaryTab;
+        if (key === 'transcript') return Boolean(sectionNodes.transcriptNode) && showTranscriptTab;
+        return Boolean(sectionNodes.notesNode);
+      }), [sectionNodes, flutterSummaryTab, showTranscriptTab]);
+      const showTabs = !showWelcome && availableTabs.length > 0;
       const storedIndex = parseTabIndex(data.selected_tab_index);
       // Like Flutter, an index outside its tabs selects the first tab.
       const storedTab = flutterTabs[storedIndex] ?? flutterTabs[0];
-      const storedTabIndex = availableTabs.findIndex((tab) => tab.key === storedTab);
-      const selectedIndex = readOnly || storedTabIndex < 0 ? 0 : storedTabIndex;
-      // Start on the resolved tab: syncing only in the effect would paint the first tab for a frame.
-      const [activeIndex, setActiveIndex] = useState(selectedIndex);
+      const selectedTab =
+        (!readOnly && availableTabs.find((tab) => tab.key === storedTab)) || availableTabs[0] || TAB_DEFS[1];
+      // Track the active section by name when generation adds or removes a tab.
+      const [localTab, setLocalTab] = useState<TabKey>(selectedTab.key);
 
       useEffect(() => {
-        setActiveIndex(selectedIndex);
-      }, [availableTabs.length, selectedIndex]);
+        setLocalTab(selectedTab.key);
+      }, [availableTabs.length, selectedTab.key]);
 
-      const activeTab = availableTabs[activeIndex] ?? fallbackTab;
-      const activeTabKey: TabKey = activeTab?.key ?? 'notes';
+      const activeTab = availableTabs.find((tab) => tab.key === localTab) ?? selectedTab;
+      const activeTabKey = activeTab.key;
+      const showLiveTranscript = capturing && activeTabKey === 'transcript';
 
       const handleLocalTabSwitch = useCallback(
         (tabKey?: string) => {
           if (!tabKey) return;
 
-          const index = availableTabs.findIndex((tab) => tab.key === tabKey);
+          const tab = availableTabs.find((candidate) => candidate.key === tabKey);
 
-          if (index < 0) return;
-
-          setActiveIndex(index);
+          if (tab) setLocalTab(tab.key);
         },
         [availableTabs]
       );
@@ -290,10 +325,11 @@ export const AIMeetingBlock = memo(
 
       const handleTabChange = useCallback(
         (index: number) => {
-          setActiveIndex(index);
           const tabKey = availableTabs[index]?.key;
-          // Flutter has no tab for generating a first summary, so that choice is not stored.
-          const flutterIndex = tabKey ? flutterTabs.indexOf(tabKey) : -1;
+
+          if (!tabKey) return;
+          setLocalTab(tabKey);
+          const flutterIndex = flutterTabs.indexOf(tabKey);
 
           if (!readOnly && editor && flutterIndex >= 0 && flutterIndex !== storedIndex) {
             CustomEditor.setBlockData(editor, node.blockId, { selected_tab_index: flutterIndex });
@@ -338,10 +374,19 @@ export const AIMeetingBlock = memo(
         }
       }, [activeTabKey, handleRegenerateMenuClose]);
 
+      const showRecorder = WEB_LIVE_MEETINGS_ENABLED && !showWelcome && !isTemplate && !readOnly &&
+        (meeting.capturing || (canTranscribe && (localCapture || canStartRecording)));
+      const showStart = showRecorder && !!workspaceId && !!viewId && !capturing && canStartRecording;
+      const startInToolbar = showStart && !compact && activeTabKey === 'notes' && !flutterSummaryTab;
+      const canShareTab = showStart && transcriptBlockId && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+      // Keep Web's notes-only generation in More, away from the primary
+      // recording action. A calendar invite alone can already contain text.
+      const notesOnly = activeTabKey === 'notes' && !hasTranscript && !hasSummary;
       const showSummaryRegenerate = activeTabKey === 'summary' && activeCopyItem.hasContent;
-      const summaryControl = !readOnly && regenerate.isAIEnabled && !importer.busy && !regenerate.isRegeneratingSummary && (hasSource || hasSummary) ? (
+      const summaryControl = !recording && !readOnly && regenerate.isAIEnabled && !importer.busy && !regenerate.isRegeneratingSummary && (hasSource || hasSummary) ? (
         <RegenerateMenu
           action={hasSummary ? 'regenerate' : 'generate'}
+          compact={compact && hasTranscript}
           disabledReason={meetingEnabled ? undefined : t('document.aiMeeting.notesUnavailable')}
           isRegenerating={regenerate.isRegeneratingSummary}
           menuOpen={regenerate.regenerateMenuOpen}
@@ -372,12 +417,12 @@ export const AIMeetingBlock = memo(
             className
           )}
         >
-          <div className="px-4 py-3" contentEditable={false}>
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="ai-meeting-header px-4 py-3" data-compact={compact} contentEditable={false}>
+            <div className="flex min-h-10 flex-wrap items-center gap-1.5">
               <TextareaAutosize
                 minRows={1}
-                className="min-w-[120px] flex-1 resize-none overflow-hidden bg-transparent text-2xl font-semibold leading-9 text-text-primary outline-none placeholder:text-text-tertiary"
-                placeholder={t('document.aiMeeting.import.title')}
+                className="ai-meeting-title resize-none overflow-hidden bg-transparent font-semibold leading-9 text-text-primary outline-none placeholder:text-text-primary focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick"
+                placeholder={showWelcome || data.audio_file_path || data.transcript_id || data.youtube_caption_source ? t('document.aiMeeting.import.title') : defaultTitle}
                 value={!hasStoredTitle && title === defaultTitle ? '' : title}
                 onChange={(event) => setTitle(event.target.value)}
                 onBlur={commitTitle}
@@ -395,7 +440,7 @@ export const AIMeetingBlock = memo(
                 <Button
                   type="button"
                   variant="outline"
-                  className="h-8 rounded-lg font-medium"
+                  className="h-8 font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick"
                   onClick={() => {
                     void importer.cancel();
                   }}
@@ -407,67 +452,101 @@ export const AIMeetingBlock = memo(
                 <Button
                   type="button"
                   size="lg"
-                  className="h-10 rounded-full"
+                  className="h-10 rounded-full focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-text-on-fill"
                   onClick={regenerate.handleCancelSummary}
                 >
                   <CircularProgress size={16} thickness={5.5} sx={{ color: 'currentColor' }} aria-hidden="true" />
                   {t('button.cancel')}
                 </Button>
               )}
-              {!hasSummary && summaryControl}
+              {!hasSummary && hasTranscript && summaryControl}
+              {showRecorder && workspaceId && viewId && (
+                <AIMeetingRecording
+                  key={`${workspaceId}:${viewId}:${node.blockId}`}
+                  workspaceId={workspaceId}
+                  viewId={viewId}
+                  blockId={node.blockId}
+                  transcriptBlockId={transcriptBlockId}
+                  transcriptTabIndex={transcriptTabIndex}
+                  startSlot={startInToolbar ? startSlot : null}
+                  transcriptSlot={transcriptSlot}
+                  hasTranscript={hasTranscript}
+                  startWithTabRef={startWithTabRef}
+                  pendingDuration={data.pending_billing_duration}
+                  language={importer.language}
+                  speakerLabels={importer.speakerLabels}
+                  onActiveChange={setCapturing}
+                  onFinished={() => {
+                    void regenerate.handleTranscriptReady();
+                  }}
+                />
+              )}
             </div>
-            {WEB_LIVE_MEETINGS_ENABLED && !readOnly && regenerate.isAIEnabled && meetingEnabled && workspaceId && viewId && (
-              <AIMeetingRecording
-                key={`${workspaceId}:${viewId}:${node.blockId}`}
-                workspaceId={workspaceId}
-                viewId={viewId}
-                blockId={node.blockId}
-                transcriptBlockId={(sectionNodes.transcriptNode as { blockId?: string } | undefined)?.blockId}
-                pendingDuration={data.pending_billing_duration}
-                language={importer.language}
-                hideStartButton
-                onFinished={() => {
-                  void regenerate.handleTranscriptReady();
-                }}
-              />
+            {isLiveMeeting(data) && !capturing && !meeting.recovering && (
+              <p className="mt-2 text-sm text-text-secondary" role="status">{t('document.aiMeeting.recordingElsewhere')}</p>
             )}
           </div>
 
           <div className="flex-1 rounded-2xl bg-bg-body">
             {showTabs && (
-              <div className="ai-meeting-tabs px-4 pb-2 pt-4" contentEditable={false}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1">
+              <div className="ai-meeting-tabs p-4" data-compact={compact} contentEditable={false}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="ai-meeting-tab-picker relative h-8 items-center gap-1 rounded-200 bg-fill-content-visible px-2 text-sm font-medium text-text-primary focus-within:ring-2 focus-within:ring-inset focus-within:ring-border-theme-thick">
+                    <activeTab.Icon className="h-5 w-5" aria-hidden="true" />
+                    {t(activeTab.labelKey)}
+                    <TriangleDownIcon className="h-4 w-3" aria-hidden="true" />
+                    <select
+                      aria-label={t('document.aiMeeting.tab.choose')}
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                      value={activeTabKey}
+                      onChange={(event) => handleTabChange(event.target.selectedIndex)}
+                      onKeyDown={(event) => {
+                        // macOS Chromium leaves a closed native picker unchanged on Home and End.
+                        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                        if (event.key !== 'Home' && event.key !== 'End') return;
+                        event.preventDefault();
+                        event.stopPropagation();
+                        handleTabChange(event.key === 'Home' ? 0 : availableTabs.length - 1);
+                      }}
+                    >
+                      {availableTabs.map((tab) => (
+                        <option key={tab.key} value={tab.key}>{t(tab.labelKey)}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="ai-meeting-tab-list flex-wrap items-center gap-1">
                     {availableTabs.map((tab, index) => {
-                      const isActive = index === activeIndex;
+                      const isActive = tab.key === activeTabKey;
                       const Icon = tab.Icon;
 
                       return (
-                        <button
+                        <Button
+                          variant="ghost"
+                          aria-pressed={isActive}
                           key={tab.key}
                           type="button"
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => handleTabChange(index)}
                           className={cn(
-                            'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                            'gap-1.5 rounded-200 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick',
                             isActive
-                              ? 'bg-fill-content-visible text-text-primary'
-                              : 'text-text-secondary hover:bg-fill-list-hover'
+                              ? 'bg-fill-content-visible hover:bg-fill-content-visible'
+                              : 'text-text-secondary'
                           )}
                         >
-                          <Icon className="h-5 w-5 text-current" />
+                          <Icon className="h-5 w-5 text-current" aria-hidden="true" />
                           <span>{t(tab.labelKey)}</span>
-                        </button>
+                        </Button>
                       );
                     })}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="ml-auto flex items-center gap-2">
                     {activeTabKey === 'transcript' && !readOnly && (
                       <AIMeetingTranscriptLanguage
                         value={importer.language}
                         disabled={
                           importer.busy ||
-                          data.recording_state === 'recording' ||
+                          recording ||
                           !importer.available ||
                           data.transcription_type === 'audioFile' ||
                           data.transcription_type === 'urlSource'
@@ -476,13 +555,21 @@ export const AIMeetingBlock = memo(
                       />
                     )}
                     {showSummaryRegenerate && summaryControl}
-                    <AIMeetingMoreMenu activeCopyItem={activeCopyItem} onCopy={handleCopy} />
+                    <AIMeetingMoreMenu
+                      key={activeTabKey}
+                      activeCopyItem={activeCopyItem}
+                      onCopy={handleCopy}
+                      besideStart={startInToolbar}
+                      onShareTab={canShareTab ? () => startWithTabRef.current?.() : undefined}
+                      notesSummary={notesOnly ? summaryControl : null}
+                    />
                   </div>
+                  {startInToolbar && <div className="contents" ref={setStartSlot} />}
                 </div>
               </div>
             )}
 
-            {workspaceId && !data.youtube_caption_source && (showWelcome || activeTabKey === 'transcript') && (
+            {workspaceId && !recording && !data.youtube_caption_source && (showWelcome || activeTabKey === 'transcript') && (
               <AIMeetingLanguageBanner key={workspaceId} workspaceId={workspaceId} />
             )}
             {showWelcome && !readOnly && !regenerate.isAIEnabled && (
@@ -513,6 +600,9 @@ export const AIMeetingBlock = memo(
               />
             )}
             <AIMeetingImportActions
+              onNewMeeting={WEB_LIVE_MEETINGS_ENABLED && !isTemplate && !readOnly && canTranscribe && canStartRecording && workspaceId && viewId
+                ? () => CustomEditor.setBlockData(editor, node.blockId, { show_notes_directly: true })
+                : undefined}
               state={importer}
               showWelcome={showWelcome}
               disabledReason={readOnly || meetingEnabled ? undefined : t('document.aiMeeting.transcriptionUnavailable')}
@@ -524,9 +614,23 @@ export const AIMeetingBlock = memo(
             ) : null}
             <div
               ref={contentRef}
-              className={cn('ai-meeting-content px-4 pb-4 pt-2', (showWelcome || importer.busy) && 'hidden')}
+              className={cn(
+                'ai-meeting-content px-4 pb-4',
+                (activeTabKey === 'notes' || showLiveTranscript) && 'min-h-[200px]',
+                activeTabKey === 'notes' && 'pl-11',
+                (showWelcome || importer.busy) && 'hidden'
+              )}
             >
-              {children}
+              <MeetingSpeakerProvider
+                blockId={node.blockId}
+                readOnly={readOnly}
+                speakerInfoMap={speakerInfoMap}
+                transcript={sectionNodes.transcriptNode}
+              >
+                {children}
+              </MeetingSpeakerProvider>
+              {/* Keep live words outside the editable, copyable transcript until the turn is final. */}
+              {showLiveTranscript && <div ref={setTranscriptSlot} contentEditable={false} />}
             </div>
           </div>
           {importer.showPromotion && <AIMeetingUpgradeBanner onDismiss={importer.dismissPromotion} />}

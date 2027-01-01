@@ -1,4 +1,3 @@
-import { Button } from '@mui/material';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -13,8 +12,9 @@ import {
   useEnsureViewVisibleInOutline,
   useOpenPageModal,
 } from '@/components/app/app.hooks';
+import { sidebarActionClass, sidebarActionLabelClass } from '@/components/app/sidebarAction';
 import SpaceList from '@/components/publish/header/duplicate/SpaceList';
-import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
+import { Button } from '@/components/ui/button';
 import { Log } from '@/utils/log';
 
 const CREATE_SPACE_INITIAL_PAGE = { layout: ViewLayout.Document };
@@ -35,11 +35,11 @@ function CreateSpaceLoading({
     <div
       aria-label={loadingLabel}
       aria-modal='true'
-      className='fixed inset-0 z-[9999] flex items-center justify-center bg-black/50'
+      className='fixed inset-0 z-[9999] flex items-center justify-center bg-surface-overlay'
       data-testid='new-page-create-space-loading'
       role='dialog'
     >
-      <div className='flex min-w-64 flex-col items-center gap-4 rounded-lg bg-bg-body p-6 shadow-lg'>
+      <div className='flex min-w-64 flex-col items-center gap-4 rounded-500 bg-surface-primary p-5 shadow-dialog'>
         <LoadingDots />
         <span aria-live='polite' className='text-sm text-text-secondary'>
           {loadingLabel}
@@ -47,8 +47,8 @@ function CreateSpaceLoading({
         <Button
           data-testid='new-page-create-space-loading-cancel'
           onClick={onClose}
-          size='small'
-          variant='outlined'
+          size='sm'
+          variant='outline'
         >
           {cancelLabel}
         </Button>
@@ -194,16 +194,18 @@ function NewPage() {
 
   return (
     <>
-      <button
+      <Button
         type='button'
+        variant='ghost'
         aria-haspopup='dialog'
+        aria-expanded={open}
         data-testid='new-page-button'
         onClick={openFlow}
-        className={dropdownMenuItemVariants({ className: 'w-full' })}
+        className={sidebarActionClass}
       >
         <Add aria-hidden='true' />
-        {t('newPageText')}
-      </button>
+        <span className={sidebarActionLabelClass}>{t('newPageText')}</span>
+      </Button>
       <NormalModal
         data-testid='new-page-modal'
         okText={t('button.add')}
@@ -232,7 +234,8 @@ function NewPage() {
                 data-testid='new-page-create-space-button'
                 disabled={loading}
                 onClick={openCreateSpace}
-                size='small'
+                variant='link'
+                size='sm'
                 className='mx-1 text-sm'
               >
                 {t('space.createNewSpace')}

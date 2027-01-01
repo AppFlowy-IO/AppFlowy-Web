@@ -28,6 +28,7 @@ import { hasRowConditionData, invalidateRowConditionCache } from '@/application/
 import { DEFAULT_FIELD_WRAP, getCell, MIN_COLUMN_WIDTH } from '@/application/database-yjs/const';
 import {
   type DatabaseContextState,
+  DatabaseSearchRowIdsContext,
   useDatabase,
   useDatabaseContext,
   useDatabaseExtraFilters,
@@ -197,6 +198,7 @@ import {
   RollupDisplayMode,
   SortCondition,
 } from './database.type';
+import { DatabaseFieldProjectionContext } from './field-projection';
 import { useDatabaseFieldsVersion } from './hooks/useDatabaseFieldsVersion';
 import { useRelativeDateFilterRefresh } from './hooks/useRelativeDateFilterRefresh';
 
@@ -848,12 +850,13 @@ export function useDatabaseViewLayout() {
 }
 
 export function useFieldsSelector(visibilitys: FieldVisibility[] = defaultVisible) {
+  const projection = useContext(DatabaseFieldProjectionContext);
   const view = useDatabaseView();
   const database = useDatabase();
   const [columns, setColumns] = useState<Column[]>([]);
 
   useEffect(() => {
-    if (!view) return;
+    if (projection || !view) return;
     const fields = database?.get(YjsDatabaseKey.fields);
     const fieldsOrder = view?.get(YjsDatabaseKey.field_orders);
     const fieldSettings = view?.get(YjsDatabaseKey.field_settings);
@@ -913,9 +916,12 @@ export function useFieldsSelector(visibilitys: FieldVisibility[] = defaultVisibl
       fieldSettings?.unobserveDeep(observerEvent);
       fields?.unobserveDeep(observerEvent);
     };
-  }, [database, view, visibilitys]);
+  }, [database, view, projection]);
 
-  return useMemo(() => columns.filter((column) => visibilitys.includes(column.visibility)), [columns, visibilitys]);
+  return useMemo(
+    () => projection?.columns ?? columns.filter((column) => visibilitys.includes(column.visibility)),
+    [columns, projection, visibilitys]
+  );
 }
 
 /**
@@ -2123,11 +2129,15 @@ function yjsEventChangesKey(event: unknown, key: string) {
   return keysChanged?.has(key) ?? false;
 }
 
-function yjsEventTouchesGroupingCell(event: YEvent, fieldId: string) {
+function yjsEventTouchesGroupingCell(event: YEvent, fieldId: string, fieldType?: FieldType) {
   const { path } = event;
 
   if (path.length === 0) return yjsEventChangesKey(event, YjsEditorKey.database_row);
   if (path[0] !== YjsEditorKey.database_row) return false;
+  if (fieldType === FieldType.CreatedTime) {
+    return path.length === 1 && yjsEventChangesKey(event, YjsDatabaseKey.created_at);
+  }
+
   // A concurrent option change can survive even when its scalar cell write loses.
   if (path.length === 1) return yjsEventChangesKey(event, YjsDatabaseKey.cells) || multiSelectChanged(event, fieldId);
   if (path[1] !== YjsDatabaseKey.cells) return false;
@@ -2172,7 +2182,7 @@ type DatabaseGroupingRowsStore = {
   subscribe: (onStoreChange: () => void) => () => void;
 };
 
-function createDatabaseGroupingRowsStore(fieldId?: string): DatabaseGroupingRowsStore {
+function createDatabaseGroupingRowsStore(fieldId?: string, fieldType?: FieldType): DatabaseGroupingRowsStore {
   const subscribers = new Set<() => void>();
   const observers = new Map<RowId, DatabaseGroupingRowObserver>();
   const cachedRows = new Map<RowId, YDoc>();
@@ -2195,7 +2205,7 @@ function createDatabaseGroupingRowsStore(fieldId?: string): DatabaseGroupingRows
   const attach = (rowId: RowId, doc: YDoc) => {
     const dataSection = doc.getMap(YjsEditorKey.data_section);
     const observer: Parameters<typeof dataSection.observeDeep>[0] = (events: YEvent[]) => {
-      if (fieldId && events.some((event) => yjsEventTouchesGroupingCell(event, fieldId))) publish();
+      if (fieldId && events.some((event) => yjsEventTouchesGroupingCell(event, fieldId, fieldType))) publish();
     };
 
     dataSection.observeDeep(observer);
@@ -2452,8 +2462,8 @@ export function useDatabaseGroupingSelector(layout: DatabaseViewLayout): Databas
     // The same database field can group multiple views; each view owns its
     // observer lifecycle even when the field ID is identical.
     void viewId;
-    return createDatabaseGroupingRowsStore(fieldId);
-  }, [fieldId, viewId]);
+    return createDatabaseGroupingRowsStore(fieldId, persistedGroupingFieldType);
+  }, [fieldId, persistedGroupingFieldType, viewId]);
 
   useLayoutEffect(() => {
     // Live row-map changes are small and may be followed by another layout
@@ -3227,10 +3237,15 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   // The view instance's row search (WP09 §1.2), ANDed after the filters. It is
   // part of every condition state key, so a new query is a new result.
   const searchQuery = normalizeSearchQuery(useDatabaseSearchQuery());
-  const searchKey = searchQuery ? `:q=${searchQuery}` : '';
+  const documentMatches = useContext(DatabaseSearchRowIdsContext);
+  const searchFieldIds = useContext(DatabaseFieldProjectionContext)?.ids;
+  // Re-evaluate partial row verdicts when the document index answers the same query.
+  const searchKey = searchQuery
+    ? `:q=${JSON.stringify([searchQuery, searchFieldIds && [...searchFieldIds], documentMatches && [...documentMatches]])}`
+    : '';
   const searchReadsPeople =
     searchQuery !== '' &&
-    getSearchableFields(fields, view).some(({ type, field }) => {
+    getSearchableFields(fields, view, searchFieldIds).some(({ type, field }) => {
       if (type !== FieldType.Rollup) return [FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy].includes(type);
       // A list can contain author IDs before the related database schema loads.
       const mode = parseRollupTypeOption(field)?.show_as;
@@ -3760,11 +3775,13 @@ export function useProgressiveRowOrdersSelector(options?: RowOrdersSelectorOptio
   // How the search reads cells that reference other rows or people.
   const searchTextOptions = useMemo<SearchTextOptions>(
     () => ({
+      documentMatches,
+      searchFieldIds,
       getRelationCellText: (rowId, fieldId) => relationTextGetter(rowId, fieldId, waitForSearchedDatabase),
       getRollupCellValue: (rowId, fieldId) => rollupValueGetter(rowId, fieldId, waitForSearchedDatabase),
       getUserName: searchNameGetter,
     }),
-    [relationTextGetter, rollupValueGetter, searchNameGetter, waitForSearchedDatabase]
+    [documentMatches, searchFieldIds, relationTextGetter, rollupValueGetter, searchNameGetter, waitForSearchedDatabase]
   );
 
   // Changes whenever something the conditions read, other than the row docs,
@@ -5600,6 +5617,7 @@ export const useFieldCellsSelector = (fieldId: string) => {
 };
 
 export const usePropertiesSelector = (isFilterHidden?: boolean) => {
+  const projection = useContext(DatabaseFieldProjectionContext);
   const database = useDatabase();
   const view = useDatabaseView();
 
@@ -5617,7 +5635,7 @@ export const usePropertiesSelector = (isFilterHidden?: boolean) => {
   const [properties, setProperties] = useState<{ id: string; visible: boolean; name: string; type: FieldType }[]>([]);
 
   useEffect(() => {
-    if (!fieldOrders) return;
+    if (projection || !fieldOrders) return;
 
     const observeEvent = () => {
       const newProperties: {
@@ -5676,12 +5694,16 @@ export const usePropertiesSelector = (isFilterHidden?: boolean) => {
       fieldOrders.unobserveDeep(observeEvent);
       fieldSettings?.unobserveDeep(observeEvent);
     };
-  }, [fieldOrders, fieldSettings, fields, isFilterHidden]);
+  }, [fieldOrders, fieldSettings, fields, isFilterHidden, projection]);
 
-  return {
-    properties,
-    hiddenProperties,
-  };
+  const projected = useMemo(() => projection?.columns.map((column) => ({
+    id: column.fieldId,
+    visible: true,
+    name: column.fieldName ?? '',
+    type: column.fieldType ?? FieldType.RichText,
+  })), [projection]);
+
+  return projected ? { properties: projected, hiddenProperties: [] } : { properties, hiddenProperties };
 };
 
 export const useDateTimeCellString = (cell: DateTimeCell | undefined, fieldId: string) => {

@@ -16,6 +16,7 @@ import SortsButton from '@/components/database/components/conditions/SortsButton
 import Settings from '@/components/database/components/settings/Settings';
 import { DatabaseTemplateButton } from '@/components/database/components/template';
 import { getDashboardWidgetTools, WidgetTool } from '@/components/database/dashboard/widget-tools';
+import type { GridOptions } from '@/components/database/grid/useGridContext';
 import { useOpenDatabaseAsPage } from '@/components/database/hooks';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -38,11 +39,19 @@ const CARD_SEARCH_LAYOUTS = new Set<DatabaseViewLayout>([DatabaseViewLayout.Gall
  * (`DashboardActions`). A dashboard widget has no tabs: its header renders
  * the widget's tools (`WidgetActions`) in place of this.
  */
-export function DatabaseActions({ databaseName }: { databaseName?: string }) {
+export function DatabaseActions({
+  databaseName,
+  gridToolbar,
+}: {
+  databaseName?: string;
+  /** A single-grid host may supply its own creation and settings actions. */
+  gridToolbar?: GridOptions['toolbar'];
+}) {
   const { t } = useTranslation();
 
   // Null until the view's layout is read.
-  const layout = useDatabaseViewLayout();
+  const sourceLayout = useDatabaseViewLayout();
+  const layout = gridToolbar ? DatabaseViewLayout.Grid : sourceLayout;
   const readOnly = useReadOnly();
   const conditionsReadOnly = useConditionsReadOnly();
   const { activeViewId, isDocumentBlock, databasePageId, dataSource } = useDatabaseContext();
@@ -83,7 +92,7 @@ export function DatabaseActions({ databaseName }: { databaseName?: string }) {
           canEditConditions: !conditionsReadOnly,
           context: 'standalone',
         });
-  const has = (tool: WidgetTool) => tools.includes(tool);
+  const has = (tool: WidgetTool) => tools.includes(tool) && (!gridToolbar || gridToolbar.tools.includes(tool));
   const compact = layout !== null && CARD_SEARCH_LAYOUTS.has(layout);
   const settingsButton = (
     <Button
@@ -106,7 +115,7 @@ export function DatabaseActions({ databaseName }: { databaseName?: string }) {
     >
       {has('filter') ? <FiltersButton compact={compact} /> : null}
       {has('sort') ? <SortsButton compact={compact} /> : null}
-      {isDocumentBlock && (
+      {isDocumentBlock && (gridToolbar?.openAsPage ?? true) && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button

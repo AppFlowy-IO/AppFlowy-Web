@@ -81,7 +81,11 @@ export function readSearchFieldVisibility(view: YDatabaseView | undefined, field
  * The fields a search of `view` reads: every field the view does not always
  * hide, the primary one always, in field order with the primary field first.
  */
-export function getSearchableFields(fields: YDatabaseFields | undefined, view: YDatabaseView | undefined) {
+export function getSearchableFields(
+  fields: YDatabaseFields | undefined,
+  view: YDatabaseView | undefined,
+  searchFieldIds?: ReadonlySet<FieldId>
+) {
   const searchable: SearchableField[] = [];
 
   fields?.forEach((field, id) => {
@@ -89,7 +93,11 @@ export function getSearchableFields(fields: YDatabaseFields | undefined, view: Y
     const primary = Boolean(field.get(YjsDatabaseKey.is_primary));
 
     if (SEARCH_RULES.skippedTypes.includes(type as (typeof SEARCH_RULES.skippedTypes)[number])) return;
-    if (!isSearchableField({ visibility: readSearchFieldVisibility(view, id), isPrimary: primary })) return;
+    const visible = searchFieldIds
+      ? searchFieldIds.has(id)
+      : isSearchableField({ visibility: readSearchFieldVisibility(view, id), isPrimary: primary });
+
+    if (!visible) return;
     searchable.push({ id, type, field, primary });
   });
 
@@ -98,6 +106,10 @@ export function getSearchableFields(fields: YDatabaseFields | undefined, view: Y
 
 /** Resolves the displayed text of cells whose value is a reference (related rows, people). */
 export interface SearchTextOptions {
+  /** A local projection takes precedence over the shared view's field visibility. */
+  searchFieldIds?: ReadonlySet<FieldId>;
+  /** Supplemental document matches can only select rows already admitted by the view filters. */
+  documentMatches?: ReadonlySet<RowId>;
   getRelationCellText?: (rowId: RowId, fieldId: FieldId) => string | undefined;
   getRollupCellValue?: (rowId: RowId, fieldId: FieldId) => RollupCellValue | undefined;
   /** A person's name by user id. */
@@ -255,7 +267,11 @@ export function searchRows<T extends { id: RowId }>(
   const normalizedQuery = normalizeSearchQuery(query);
 
   if (!normalizedQuery) return rows;
-  const searchableFields = getSearchableFields(fields, view);
+  const searchableFields = getSearchableFields(fields, view, options?.searchFieldIds);
 
-  return rows.filter((row) => rowMatchesSearch(row.id, rowDocs[row.id], searchableFields, normalizedQuery, options));
+  return rows.filter(
+    (row) =>
+      options?.documentMatches?.has(row.id) ||
+      rowMatchesSearch(row.id, rowDocs[row.id], searchableFields, normalizedQuery, options)
+  );
 }

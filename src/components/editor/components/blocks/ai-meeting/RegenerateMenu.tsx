@@ -26,10 +26,12 @@ import {
 import { cn } from '@/lib/utils';
 
 import { MeetingActionHint } from './MeetingActionHint';
+
 import type { SummaryDetailOption, SummaryLanguageOption, SummaryTemplateOption, SummaryTemplateSection } from './ai-meeting.summary-regenerate';
 
 interface RegenerateMenuProps {
   action?: 'generate' | 'regenerate';
+  compact?: boolean;
   disabledReason?: string;
   isRegenerating: boolean;
   menuOpen: boolean;
@@ -61,6 +63,7 @@ function OptionIndicator({ selected, applyOnHover = false }: { selected: boolean
 
 export const RegenerateMenu = memo(({
   action = 'regenerate',
+  compact = false,
   disabledReason,
   isRegenerating,
   menuOpen,
@@ -77,6 +80,8 @@ export const RegenerateMenu = memo(({
 }: RegenerateMenuProps) => {
   const { t } = useTranslation();
   const isInitialGeneration = action === 'generate';
+  const generateLabel = compact ? 'document.aiMeeting.aiSummary' : 'document.aiMeeting.generateSummary';
+  const actionLabel = isInitialGeneration ? generateLabel : 'document.aiMeeting.regenerate.regenerate';
   const ActionIcon = isInitialGeneration ? SummaryIcon : RegenerateIcon;
   const [showAllSections, setShowAllSections] = useState(false);
   const visibleSections = showAllSections ? templateSections : templateSections.slice(0, 1);
@@ -105,7 +110,9 @@ export const RegenerateMenu = memo(({
             ) : (
               <ActionIcon aria-hidden className='h-5 w-5 [&_[stroke]]:stroke-current' />
             )}
-            <span>{t(isRegenerating ? 'document.aiMeeting.regenerate.generating' : isInitialGeneration ? 'document.aiMeeting.generateSummary' : 'document.aiMeeting.regenerate.regenerate')}</span>
+            <span className={isInitialGeneration ? undefined : 'ai-meeting-regenerate-label'}>
+              {t(isRegenerating ? 'document.aiMeeting.regenerate.generating' : actionLabel)}
+            </span>
           </Button>
           <DropdownMenuTrigger asChild>
             <Button

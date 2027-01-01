@@ -1,6 +1,7 @@
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 import * as React from 'react';
 
+import { PortalContainerContext } from '@/components/ui/portal-container';
 import { cn } from '@/lib/utils';
 
 function TooltipProvider ({ delayDuration = 0, ...props }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
@@ -9,28 +10,26 @@ function TooltipProvider ({ delayDuration = 0, ...props }: React.ComponentProps<
     delayDuration={delayDuration} {...props} />;
 }
 
-/** True under a `TooltipGroupProvider`: its tooltips share that provider. */
-const TooltipGroupContext = React.createContext(false);
+const TooltipGroupContext = React.createContext<number | undefined>(undefined);
 
 /**
  * One tooltip provider for a whole view (a grid or a board) instead of one per
  * tooltip: a view mounts a tooltip or two per row and per card (W8). The
- * delays stay the same: tooltips open after 0 ms, and a tooltip with its own
- * `delayDuration` keeps its own provider, so another tooltip of the view never
- * shortens its delay.
+ * group defaults to 0 ms. A different explicit delay keeps its own provider.
+ * Delayed groups disable the skip window so adjacent cells still wait on hover.
  */
-function TooltipGroupProvider ({ children }: { children: React.ReactNode }) {
+function TooltipGroupProvider ({ children, delayDuration = 0 }: { children: React.ReactNode; delayDuration?: number }) {
   return (
-    <TooltipProvider>
-      <TooltipGroupContext.Provider value={true}>{children}</TooltipGroupContext.Provider>
+    <TooltipProvider delayDuration={delayDuration} skipDelayDuration={delayDuration ? 0 : undefined}>
+      <TooltipGroupContext.Provider value={delayDuration}>{children}</TooltipGroupContext.Provider>
     </TooltipProvider>
   );
 }
 
 function Tooltip ({ ...props }: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  const grouped = React.useContext(TooltipGroupContext);
+  const groupDelay = React.useContext(TooltipGroupContext);
 
-  if (grouped && props.delayDuration === undefined) {
+  if (groupDelay !== undefined && (props.delayDuration === undefined || props.delayDuration === groupDelay)) {
     return <TooltipPrimitive.Root data-slot="tooltip" {...props} />;
   }
 
@@ -54,6 +53,9 @@ function TooltipContent ({
 }: React.ComponentProps<typeof TooltipPrimitive.Content> & {
   container?: Element;
 }) {
+  const scope = React.useContext(PortalContainerContext);
+
+  if (scope?.suspended) return null;
   return (
     <TooltipPrimitive.Portal container={container}>
       <TooltipPrimitive.Content

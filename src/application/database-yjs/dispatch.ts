@@ -96,10 +96,10 @@ import {
   initializeGalleryLayoutSetting,
 } from '@/application/database-yjs/gallery-layout';
 import {
-  getDateGroupId,
-  getGroupCellData,
   getGroupColumns,
   isDatabaseGroupableFieldType,
+  isDateGroupFieldType,
+  isValidDateGroupId,
   parseDateGroupConfiguration,
 } from '@/application/database-yjs/group';
 import {
@@ -328,6 +328,7 @@ function generateGroupByField(field: YDatabaseField, groupId = `g:${nanoid(6)}`)
       columns.push([createYDatabaseGroupColumn({ id: 'No' })]);
       break;
     case FieldType.DateTime:
+    case FieldType.CreatedTime:
       group.set(
         YjsDatabaseKey.content,
         JSON.stringify({
@@ -738,7 +739,7 @@ export function useUpdateDateGroupConditionDispatch() {
             const field = fieldId ? database.get(YjsDatabaseKey.fields)?.get(fieldId) : undefined;
 
             if (!group || !field) throw new Error('Date group not found');
-            if (Number(field.get(YjsDatabaseKey.type)) !== FieldType.DateTime) {
+            if (!isDateGroupFieldType(Number(field.get(YjsDatabaseKey.type)))) {
               throw new Error('Grouping field is not a date field');
             }
 
@@ -755,13 +756,7 @@ export function useUpdateDateGroupConditionDispatch() {
             // back onto itself under the new condition.
             group.set(YjsDatabaseKey.content, JSON.stringify({ ...configuration, condition }));
 
-            const isValid = (id: string) => {
-              if (id === fieldId) return true;
-
-              const value = getGroupCellData(id, field);
-
-              return value !== undefined && getDateGroupId(value, condition) === id;
-            };
+            const isValid = (id: string) => id === fieldId || isValidDateGroupId(id, condition);
 
             const columns = group.get(YjsDatabaseKey.groups);
 

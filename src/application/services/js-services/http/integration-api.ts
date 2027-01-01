@@ -1,13 +1,179 @@
 import {
-  IntegrationConnection,
-  IntegrationProvider,
-  integrationProviders,
+  type CloudCalendarEvent,
+  type ConnectedCalendar,
+  type IntegrationConnection,
+  type IntegrationProvider,
+  type OAuthProvider,
   isIntegrationProvider,
 } from '@/application/integrations/types';
+import { captureTokenSession, isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
+import { throwIfAborted } from '@/application/utils/shared-request';
 
 import { APIResponse, executeAPIRequest, getAxios } from './core';
 
 const REQUEST_TIMEOUT_MS = 45_000;
+const calendarOptions = { timeout: 50_000 };
+const privateResponse = { suppressResponseDataLogging: true };
+
+/** Show the exact installation receiving an app password, including any path prefix. */
+export function calendarServer() {
+  const base = getAxios()?.defaults?.baseURL;
+
+  if (!base || !window.isSecureContext) return;
+  const url = new URL(base, window.location.origin);
+
+  if (url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash) {
+    return url.href.replace(/\/$/, '');
+  }
+}
+
+export async function connectICloudCalendar(
+  workspaceId: string,
+  server: string,
+  account: TokenSessionWitness,
+  email: string,
+  appPassword: string,
+  signal: AbortSignal
+) {
+  if (!server || calendarServer() !== server) throw new Error('Calendar server changed');
+  const connection = await executeAPIRequest<IntegrationConnection>(
+    () =>
+      getAxios()?.post(
+        '/api/integrations/calendars/icloud',
+        { workspace_id: workspaceId, email: email.trim(), app_specific_password: appPassword.trim() },
+        {
+          ...calendarOptions,
+          signal,
+          authSessionWitness: account,
+          // Browser XHR follows redirects automatically, including body-preserving 307s.
+          adapter: 'fetch',
+          fetchOptions: { redirect: 'error' },
+        }
+      ),
+    privateResponse
+  );
+
+  if (!connection?.id || connection.provider !== 'icloud-calendar' || connection.status !== 'active') {
+    throw new Error('Invalid iCloud connection');
+  }
+}
+
+export async function listCalendars(workspaceId: string, connectionId: string, signal?: AbortSignal) {
+  const calendars = await executeAPIRequest<ConnectedCalendar[]>(
+    () =>
+      getAxios()?.post(
+        '/api/integrations/calendars/list',
+        { workspace_id: workspaceId, connection_id: connectionId },
+        { ...calendarOptions, signal }
+      ),
+    privateResponse
+  );
+
+  if (
+    !Array.isArray(calendars) ||
+    !calendars.every(
+      (item) =>
+        typeof item?.id === 'string' && item.id && typeof item.name === 'string' && typeof item.is_primary === 'boolean'
+    )
+  )
+    throw new Error('Invalid calendar list');
+  return calendars;
+}
+
+const eventPageSize = 100;
+const maxEventQueryBytes = 6144;
+
+interface CalendarEventPage {
+  items: CloudCalendarEvent[];
+  next_cursor?: string;
+}
+
+export async function listCalendarEvents(
+  workspaceId: string,
+  connectionId: string,
+  calendarId: string,
+  start: number,
+  end: number,
+  signal?: AbortSignal,
+  onPage?: (items: CloudCalendarEvent[]) => void
+) {
+  const account = captureTokenSession();
+  const http = getAxios();
+  const path = '/api/integrations/calendars/events';
+  const options = { ...calendarOptions, signal, authSessionWitness: account };
+  const window = {
+    workspace_id: workspaceId,
+    connection_id: connectionId,
+    calendar_id: calendarId,
+    time_min: new Date(start).toISOString(),
+    time_max: new Date(end).toISOString(),
+  };
+  const events = new Map<string, CloudCalendarEvent>();
+  const visited = new Set<string>();
+  let cursor: string | undefined;
+  const check = () => {
+    if (signal) throwIfAborted(signal);
+    if (http !== getAxios() || !isTokenSessionCurrent(account)) throw new Error('Calendar session changed');
+  };
+
+  // Bound a broken provider that keeps issuing different continuation tokens.
+  // Fail the calendar instead of treating a partial poll as complete.
+  for (let page = 0; page < 128; page++) {
+    check();
+    const params = new URLSearchParams({ ...window, limit: String(eventPageSize) });
+
+    if (cursor) params.set('cursor', cursor);
+    const result: CalendarEventPage | CloudCalendarEvent[] = await executeAPIRequest<
+      CalendarEventPage | CloudCalendarEvent[]
+    >(async () => {
+      // The form-encoded query is ASCII. Long continuations can exceed proxy request-line limits.
+      if (params.toString().length <= maxEventQueryBytes) {
+        try {
+          return await http?.get(path, { ...options, params, sessionResponseCache: true });
+        } catch (error) {
+          // Older installations expose only POST. Never mask a denied read
+          // or a provider error by replaying it through another route.
+          if ((error as { response?: { status?: number } })?.response?.status !== 405) throw error;
+          check();
+        }
+      }
+
+      const body = cursor ? { ...window, cursor } : window;
+
+      return http?.post(path, body, { ...options, params: { limit: eventPageSize } });
+    }, privateResponse);
+
+    check();
+    if (Array.isArray(result)) {
+      if (cursor) throw new Error('Calendar pagination unavailable');
+      onPage?.(result);
+      return result;
+    }
+
+    const { items, next_cursor: next } = result;
+
+    if (
+      !Array.isArray(items) ||
+      items.length > eventPageSize ||
+      (next !== undefined && (typeof next !== 'string' || !next || visited.has(next)))
+    ) {
+      throw new Error('Invalid calendar page');
+    }
+
+    const added = items.filter((item) => {
+      if (!item?.id || events.has(item.id)) return false;
+      events.set(item.id, item);
+      return true;
+    });
+
+    if (added.length) onPage?.(added);
+    if (!next) return Array.from(events.values());
+    visited.add(next);
+    cursor = next;
+  }
+
+  throw new Error('Calendar pagination did not finish');
+}
 
 /** Proxy metadata requests without exposing provider credentials. */
 export async function queryIntegration<T>(
@@ -42,18 +208,18 @@ interface ConnectProviderResponse {
 }
 
 export async function getConfiguredProviders(signal?: AbortSignal): Promise<IntegrationProvider[]> {
-  // Existing servers expose integration availability only in the native projection.
-  // Read just the provider keys; native feature flags must not configure the web app.
+  // Read the provider keys from the projection also available on older installations.
   const response = await executeAPIRequest<{ connections?: string[] }>(() =>
     getAxios()?.get('/api/server-info', {
       headers: { 'x-platform': 'app' },
+      skipResponseCache: true,
       signal,
       timeout: REQUEST_TIMEOUT_MS,
     })
   );
 
   // An omitted capability is unknown on older servers; an empty list is authoritative.
-  return response.connections?.filter(isIntegrationProvider) ?? [...integrationProviders];
+  return response.connections?.filter(isIntegrationProvider) ?? ['google-drive', 'google-calendar'];
 }
 
 export async function listConnections(workspaceId: string, signal?: AbortSignal): Promise<IntegrationConnection[]> {
@@ -61,6 +227,7 @@ export async function listConnections(workspaceId: string, signal?: AbortSignal)
     () =>
       getAxios()?.get('/api/integrations/connections', {
         params: { workspace_id: workspaceId, include_metadata: true },
+        skipResponseCache: true,
         signal,
         timeout: REQUEST_TIMEOUT_MS,
       }),
@@ -70,7 +237,7 @@ export async function listConnections(workspaceId: string, signal?: AbortSignal)
   return response.connections;
 }
 
-export function connectProvider(workspaceId: string, provider: IntegrationProvider, signal?: AbortSignal) {
+export function connectProvider(workspaceId: string, provider: OAuthProvider, signal?: AbortSignal) {
   return executeAPIRequest<ConnectProviderResponse>(
     () =>
       getAxios()?.post<APIResponse<ConnectProviderResponse>>(
@@ -84,7 +251,7 @@ export function connectProvider(workspaceId: string, provider: IntegrationProvid
 
 export function confirmConnection(
   workspaceId: string,
-  provider: IntegrationProvider,
+  provider: OAuthProvider,
   connectionId: string,
   oauthQuery: string,
   signal?: AbortSignal
@@ -119,6 +286,7 @@ export async function getConnectionEmail(
   connection: Pick<IntegrationConnection, 'id' | 'provider'>,
   signal?: AbortSignal
 ): Promise<string | undefined> {
+  if (connection.provider !== 'google-drive' && connection.provider !== 'google-calendar') return;
   const response = await executeAPIRequest<{ data: { user?: { emailAddress?: string }; email?: string } }>(
     () =>
       getAxios()?.post(

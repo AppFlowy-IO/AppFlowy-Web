@@ -32,6 +32,12 @@ export enum FieldType {
   Verification = 20,
 }
 
+// Creation time is assigned by the row itself. The toolbar can still create
+// rows, but a group cannot assign its date to a new row.
+export function canCreateRowInGroup(fieldType?: FieldType) {
+  return fieldType !== FieldType.CreatedTime;
+}
+
 export const ATTRIBUTION_FIELD_TYPES = [FieldType.CreatedBy, FieldType.LastEditedBy] as const;
 
 export function isAttributionFieldType(fieldType: FieldType | undefined): boolean {

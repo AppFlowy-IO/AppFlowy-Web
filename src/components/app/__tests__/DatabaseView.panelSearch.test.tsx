@@ -52,11 +52,13 @@ describe('a database in the side panel', () => {
   // The chat's own URL, which a panel must neither read nor change.
   const route = '?v=route-tab&r=route-row';
 
-  function panel(doc: YDoc, search: URLSearchParams, setPanelSearch: SetPanelSearch) {
+  function panel(doc: YDoc, search: URLSearchParams, setPanelSearch: SetPanelSearch,
+    peek?: { onCloseRowPeek: () => void; navigateToView: () => Promise<void> }) {
     return (
       <MemoryRouter initialEntries={[`/app/workspace/chat${route}`]}>
         <RouteSearch />
         <DatabaseView
+          {...peek}
           doc={doc}
           readOnly
           workspaceId='workspace'
@@ -75,6 +77,21 @@ describe('a database in the side panel', () => {
   }
 
   const database = () => jest.mocked(Database).mock.calls.at(-1)![0];
+
+  it('expands a native meeting peek via workspace navigation, leaving the list URL intact until then', () => {
+    const doc = createDoc(['cited-view']);
+    const navigateToView = jest.fn();
+    const onCloseRowPeek = jest.fn();
+    const setPanelSearch = jest.fn();
+
+    render(panel(doc, new URLSearchParams('r=meeting'), setPanelSearch, { onCloseRowPeek, navigateToView }));
+    expect(database()).toMatchObject({ rowId: 'meeting', onCloseRowPeek, shareResources: false });
+    expect(navigateToView).not.toHaveBeenCalled();
+    database().onOpenRowPage?.('meeting');
+    expect(navigateToView).toHaveBeenCalledWith('cited-view', 'meeting');
+    expect(setPanelSearch).not.toHaveBeenCalled();
+    doc.destroy();
+  });
 
   it.each([
     ['', 'cited-view', undefined],

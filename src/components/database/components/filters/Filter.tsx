@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 
 import { FieldType, Filter as FilterData, useFilterSelector, useConditionsReadOnly } from '@/application/database-yjs';
+import { useProjectedFieldName } from '@/application/database-yjs/field-projection';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as ArrowDown } from '@/assets/icons/alt_arrow_down.svg';
 import FieldCustomIcon from '@/components/database/components/field/FieldCustomIcon';
@@ -11,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { useConditionsContext } from '../conditions/context';
 
 import { FilterMenu } from './filter-menu';
+import { FilterChipButton } from './FilterChipButton';
 import { useFilterChipLabel } from './overview/useFilterChipLabel';
 
 export type FilterChipVariant = 'default' | 'pill';
@@ -50,9 +52,10 @@ export function FilterChip({ filter, variant = 'default', parityId }: FilterChip
     fieldType
   );
 
+  const fieldName = useProjectedFieldName(filter.fieldId) ?? field?.get(YjsDatabaseKey.name) ?? '';
+
   if (!field) return null;
 
-  const fieldName = field.get(YjsDatabaseKey.name) ?? '';
   const buttonText = hasContent ? `${fieldName}: ${description}` : fieldName;
 
   const pill = variant === 'pill';
@@ -80,32 +83,14 @@ export function FilterChip({ filter, variant = 'default', parityId }: FilterChip
               <ArrowDown className={'h-3 w-3 shrink-0'} data-testid='filter-chip-chevron' />
             </button>
           ) : (
-            <button
+            <FilterChipButton
               aria-readonly={readOnly ? 'true' : 'false'}
-              data-testid={'database-filter-condition'}
-              className={cn(
-                'flex h-7 max-w-[300px] items-center rounded-full border px-2 py-1 outline-none',
-                hasContent
-                  ? 'border-border-theme-thick bg-fill-theme-select'
-                  : 'border-border-primary bg-transparent hover:bg-fill-content-hover'
-              )}
+              data-testid='database-filter-condition'
+              active={hasContent}
+              renderIcon={(className) => <FieldCustomIcon fieldId={filter.fieldId} className={className} />}
             >
-              <FieldCustomIcon
-                fieldId={filter.fieldId}
-                className={cn('h-4 w-4 shrink-0', hasContent ? 'text-other-colors-text-event' : 'text-icon-primary')}
-              />
-              <span
-                className={cn(
-                  'ml-1 min-w-0 max-w-[200px] text-sm font-medium',
-                  hasContent ? 'text-other-colors-text-event' : 'text-text-primary'
-                )}
-              >
-                <TemplateLabel>{buttonText}</TemplateLabel>
-              </span>
-              <ArrowDown
-                className={cn('ml-1 h-5 w-5 shrink-0', hasContent ? 'text-icon-info-thick' : 'text-icon-secondary')}
-              />
-            </button>
+              <TemplateLabel>{buttonText}</TemplateLabel>
+            </FilterChipButton>
           )}
         </PopoverTrigger>
         <PopoverContent

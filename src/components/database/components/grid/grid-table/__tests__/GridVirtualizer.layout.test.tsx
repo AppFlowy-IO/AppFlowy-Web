@@ -9,6 +9,9 @@ jest.mock('@/application/database-yjs', () => ({
 }));
 jest.mock('@/components/database/grid/useGridContext', () => ({
   useGridContext: () => mockGridContext,
+  useGridOptions: () => ({
+    viewport: { scroll: mockDatabaseContext.isDocumentBlock ? 'inner' : 'page', height: mockDatabaseContext.embeddedHeight },
+  }),
 }));
 jest.mock('@/components/database/components/grid/grid-row', () =>
   jest.requireActual('@/components/database/components/grid/grid-row/useRenderRows')

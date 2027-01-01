@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType, useDatabaseFields, useDatabaseView, useReadOnly } from '@/application/database-yjs';
+import { canCreateRowInGroup } from '@/application/database-yjs/database.type';
 import type { GridGroup } from '@/application/database-yjs';
 import {
   useClearGroupByFieldDispatch,
@@ -213,7 +214,7 @@ export function ListGroupHeader({
             )}
           </DropdownMenu>
           {/* Desktop GroupAddButton: AFTooltip("Create a new") around the ghost plus button. */}
-          {groupTakesNewRows(fieldType, group.id) ? (
+          {canCreateRowInGroup(fieldType) && groupTakesNewRows(fieldType, group.id) ? (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button

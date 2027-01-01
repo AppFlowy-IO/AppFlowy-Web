@@ -7,8 +7,11 @@ import * as Y from 'yjs';
 import { DatabaseContext, type DatabaseContextState, FieldType, type GridGrouping } from '@/application/database-yjs';
 import { createCell, createRowDoc } from '@/application/database-yjs/__tests__/test-helpers';
 import { DatabaseViewLayout, type YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import PropertiesMenu from '@/components/database/components/conditions/PropertiesMenu';
 import { useRenderFields } from '@/components/database/components/grid/grid-column/useRenderFields';
+import { GridFieldProjection } from '@/components/database/grid/GridFieldProjection';
 import { GridProvider } from '@/components/database/grid/GridProvider';
+import { DEFAULT_GRID_OPTIONS, type GridOptions, useGridOptions } from '@/components/database/grid/useGridContext';
 import { AFConfigContext } from '@/components/main/app.hooks';
 
 import GridVirtualizer from '../GridVirtualizer';
@@ -125,7 +128,7 @@ afterAll(() => {
 });
 
 /** An editable grid view with its fields listed in the view, grouped into 3 groups or not. */
-function fixture({ grouped }: { grouped: boolean }) {
+function fixture({ grouped, withRelation = false }: { grouped: boolean; withRelation?: boolean }) {
   const databaseDoc = new Y.Doc({ guid: 'property-editor-database' }) as YDoc;
   const database = new Y.Map();
   const fields = new Y.Map();
@@ -145,7 +148,7 @@ function fixture({ grouped }: { grouped: boolean }) {
 
     field.set(YjsDatabaseKey.id, fieldId);
     field.set(YjsDatabaseKey.name, fieldId);
-    field.set(YjsDatabaseKey.type, FieldType.RichText);
+    field.set(YjsDatabaseKey.type, withRelation && index === 3 ? FieldType.Relation : FieldType.RichText);
     field.set(YjsDatabaseKey.is_primary, index === 0);
     field.set(YjsDatabaseKey.type_option, new Y.Map());
     fields.set(fieldId, field);
@@ -157,7 +160,11 @@ function fixture({ grouped }: { grouped: boolean }) {
     rowMap[id] = createRowDoc(
       id,
       'property-editor-database',
-      Object.fromEntries(fieldIds.map((fieldId) => [fieldId, createCell(FieldType.RichText, `${fieldId} ${id}`)]))
+      Object.fromEntries(
+        fieldIds
+          .filter((_, index) => !withRelation || index !== 3)
+          .map((fieldId) => [fieldId, createCell(FieldType.RichText, `${fieldId} ${id}`)])
+      )
     );
   }
 
@@ -231,17 +238,19 @@ function fixture({ grouped }: { grouped: boolean }) {
 
 /** The grid with the columns of its view and the New property column, as `Grid` renders it. */
 function GridOfView() {
-  const { fields } = useRenderFields();
+  const { fields } = useRenderFields(useGridOptions());
 
   return <GridVirtualizer columns={fields} />;
 }
 
 function Providers({
+  options,
   data,
   grouping,
   children,
 }: {
   data: ReturnType<typeof fixture>;
+  options?: GridOptions;
   grouping?: GridGrouping;
   children: ReactNode;
 }) {
@@ -251,7 +260,11 @@ function Providers({
     >
       <DatabaseContext.Provider value={data.context}>
         <div className='appflowy-scroll-container' data-testid='property-editor-viewport'>
-          <GridProvider grouping={grouping ?? data.grouping}>{children}</GridProvider>
+          <GridProvider grouping={grouping ?? data.grouping} options={options}>
+            {options?.fields?.select
+              ? <GridFieldProjection select={options.fields.select}>{children}</GridFieldProjection>
+              : children}
+          </GridProvider>
         </div>
       </DatabaseContext.Provider>
     </AFConfigContext.Provider>
@@ -312,6 +325,151 @@ function propertyEditors(fieldId: string) {
     open: document.querySelectorAll('[data-testid="property-menu-duplicate"]').length,
   };
 }
+
+test('a fixed grid uses real cells and headers while hiding creation and opening the primary value as a page', async () => {
+  const data = fixture({ grouped: false });
+  const openPrimary = jest.fn();
+  const rendered = render(
+    <Providers
+      data={data}
+      options={{
+        ...DEFAULT_GRID_OPTIONS,
+        showCalculations: false,
+        rows: { showAddButtons: false, reorder: false, openPrimary },
+        fields: {
+          structure: 'fixed',
+          select: (fields) => fields.filter((field) => field.isPrimary).map((field) => ({ ...field, fieldName: 'Title' })),
+        },
+      }}
+    >
+      <GridOfView />
+    </Providers>
+  );
+
+  try {
+    const value = await screen.findByText('field-0 row-1');
+
+    expect(headerRow('header')).toHaveTextContent('Title');
+    expect(value.closest('[draggable=true]')).toBeNull();
+    expect(headerRow('header')?.querySelector('[draggable=true]')).toBeNull();
+    expect(screen.queryByTestId('grid-new-property-button')).toBeNull();
+    expect(screen.queryByTestId('row-add-button')).toBeNull();
+    expect(screen.queryByText('field-1 row-1')).toBeNull();
+    fireEvent.click(value);
+    expect(openPrimary).toHaveBeenCalledWith('row-1');
+    fireEvent.keyDown(screen.getByTestId('grid-cell-row-1-field-0'), { key: 'Enter' });
+    expect(openPrimary).toHaveBeenCalledTimes(2);
+    expect(data.viewFieldIds()).toEqual(['field-0', 'field-1', 'field-2', 'field-3']);
+  } finally {
+    rendered.unmount();
+    data.destroy();
+  }
+});
+
+test('uses the projected order and names in the searchable property picker without locking editable headers', async () => {
+  const data = fixture({ grouped: false });
+  const onSelect = jest.fn();
+  const rendered = render(
+    <Providers
+      data={data}
+      options={{
+        ...DEFAULT_GRID_OPTIONS,
+        fields: {
+          structure: 'editable',
+          select: (fields) => fields.slice(0, 2).reverse().map((field) => ({
+            ...field,
+            fieldName: field.isPrimary ? 'Title' : 'Attendees',
+          })),
+        },
+        rows: { showAddButtons: false },
+      }}
+    >
+      <PropertiesMenu searchPlaceholder='Filter by' onSelect={onSelect} asChild>
+        <button type='button'>Choose a field</button>
+      </PropertiesMenu>
+      <GridOfView />
+    </Providers>
+  );
+
+  try {
+    const cell = await screen.findByText('field-0 row-1');
+
+    expect(cell.closest('[draggable=true]')).toBeTruthy();
+    expect(screen.queryByTestId('row-add-button')).toBeNull();
+    expect(headerRow('header')).toHaveTextContent('AttendeesTitle');
+    expect(headerRow('header')?.querySelector('[draggable=true]')).toBeTruthy();
+    fireEvent.click(screen.getByText('Choose a field'));
+    const input = await screen.findByPlaceholderText('Filter by');
+    const choices = () => Array.from(document.querySelectorAll('[data-item-id]')).map((el) => el.textContent);
+
+    expect(choices()).toEqual(['Attendees', 'Title']);
+    fireEvent.change(input, { target: { value: 'tit' } });
+    expect(choices()).toEqual(['Title']);
+    fireEvent.click(document.querySelector('[data-item-id=field-0]')!);
+    expect(onSelect).toHaveBeenCalledWith('field-0');
+  } finally {
+    rendered.unmount();
+    data.destroy();
+  }
+});
+
+test('a fixed header can bind an unconfigured Relation without exposing schema changes', async () => {
+  const data = fixture({ grouped: false, withRelation: true });
+  const rendered = render(
+    <Providers
+      data={data}
+      options={{
+        ...DEFAULT_GRID_OPTIONS,
+        fields: {
+          structure: 'fixed',
+          select: (fields) => fields.map((field) => ({
+            ...field,
+            fieldName: field.fieldType === FieldType.Relation ? 'Filed in' : field.fieldId,
+          })),
+        },
+      }}
+    >
+      <GridOfView />
+    </Providers>
+  );
+
+  try {
+    await waitFor(() => expect(headerRow('header')).toHaveTextContent('Filed in'));
+    await pickFieldMenuItem('header', 'field-3', 'edit-property');
+    expect(screen.getByText('grid.relation.dataSource')).toBeInTheDocument();
+    expect(screen.queryByTestId('property-menu-duplicate')).toBeNull();
+    expect(screen.queryByTestId('property-menu-delete')).toBeNull();
+    expect(data.viewFieldIds()).toEqual(['field-0', 'field-1', 'field-2', 'field-3']);
+  } finally {
+    rendered.unmount();
+    data.destroy();
+  }
+});
+
+test('a grouped grid can use the row-handle gutter for the group toggle', async () => {
+  const data = fixture({ grouped: true });
+  const rendered = render(
+    <Providers
+      data={data}
+      options={{
+        ...DEFAULT_GRID_OPTIONS,
+        viewport: { scroll: 'page', paddingStart: 28, groupPaddingStart: 0 },
+      }}
+    >
+      <GridOfView />
+    </Providers>
+  );
+
+  try {
+    const group = await screen.findByTestId('grid-group-header-group-0');
+
+    expect(group.parentElement?.style.paddingLeft).toBe('0px');
+    expect(headerRow('group:group-0:header')?.previousElementSibling).toHaveStyle({ width: '28px' });
+  } finally {
+    rendered.unmount();
+    data.destroy();
+  }
+});
 
 test('a grouped grid opens one property editor, in the header row whose field menu was used', async () => {
   const data = fixture({ grouped: true });

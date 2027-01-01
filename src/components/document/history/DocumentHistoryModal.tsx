@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import * as Y from 'yjs';
 
 import { CollabVersionRecord } from '@/application/collab-version.type';
-import { Types, ViewIcon } from '@/application/types';
+import { Types, ViewIcon, type YDoc } from '@/application/types';
 import { isSameUserUid } from '@/application/user-uid';
 import { ConfirmModal } from '@/components/_shared/modal/ConfirmModal';
 import ComponentLoading from '@/components/_shared/progress/ComponentLoading';
@@ -49,7 +49,7 @@ type VersionPreviewBodyProps = {
   emptyMessage?: string;
   error: string | null;
   onRetry?: () => void;
-  activeDoc: Y.Doc | null;
+  activeDoc: YDoc | null;
   workspaceId?: string;
   viewId: string;
 } & PreviewEditorProps;
@@ -86,11 +86,15 @@ const VersionPreviewBody = memo(function VersionPreviewBody({
   }
 
   return (
-    <div className='appflowy-scroller h-full overflow-y-auto overflow-x-hidden'>
+    <div
+      className='appflowy-scroller h-full overflow-y-auto overflow-x-hidden'
+      data-testid={`version-history-preview-${activeDoc.version}`}
+    >
       <Editor
         workspaceId={workspaceId || ''}
         viewId={viewId}
         readOnly
+        preview
         doc={activeDoc}
         fullWidth
         {...editorProps}

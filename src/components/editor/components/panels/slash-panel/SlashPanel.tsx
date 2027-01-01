@@ -51,6 +51,7 @@ import { ReactComponent as EmojiIcon } from '@/assets/icons/add_emoji.svg';
 import { ReactComponent as AddPageIcon } from '@/assets/icons/add_to_page.svg';
 import { ReactComponent as AskAIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as TranscriptIcon } from '@/assets/icons/ai_meeting_transcript_tab.svg';
+import { ReactComponent as MeetingNotesIcon } from '@/assets/icons/ai_notes.svg';
 import { ReactComponent as AudioIcon } from '@/assets/icons/audio.svg';
 import { ReactComponent as BoardIcon } from '@/assets/icons/board.svg';
 import { ReactComponent as BookmarkIcon } from '@/assets/icons/bookmark/bookmark.svg';
@@ -985,6 +986,26 @@ export function SlashPanel({
     const allOptions: SlashMenuOption[] = [
       ...(aiEnabled
         ? [
+            {
+              label: t('document.aiMeeting.noteCommand'),
+              key: 'aiMeetingNote',
+              disabledReason: meetingEnabled ? undefined : t('document.aiMeeting.transcriptionUnavailable'),
+              icon: <MeetingNotesIcon />,
+              group: SlashMenuGroupKey.AppFlowyAI,
+              keywords: ['ai', 'meeting', 'note', 'record', 'minutes'],
+              onClick: () => {
+                const now = new Date().toISOString();
+
+                turnInto(BlockType.AIMeetingBlock, {
+                  title: '',
+                  // Template instances get a row-specific date and recording ID on creation.
+                  ...(!templateDraft && { date: now, created_at: now }),
+                  show_notes_directly: true,
+                  recording_state: 'idle',
+                  transcription_type: 'none',
+                } as AIMeetingBlockData);
+              },
+            },
             {
               label: t('document.aiMeeting.import.title'),
               key: 'aiTranscript',
@@ -2189,7 +2210,7 @@ export function SlashPanel({
                   return (
                     <DatabaseViewCreationHint
                       key={option.key}
-                      enabled={option.key === 'aiTranscript' || isLimitedDatabaseViewLayout(option.creationLayout)}
+                      enabled={option.key === 'aiTranscript' || option.key === 'aiMeetingNote' || isLimitedDatabaseViewLayout(option.creationLayout)}
                       reason={option.disabledReason ?? action.reason}
                     >
                       <Button

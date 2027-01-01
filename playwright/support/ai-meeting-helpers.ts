@@ -1,4 +1,4 @@
-import { Page, Locator, expect } from '@playwright/test';
+import { Page, expect } from '@playwright/test';
 
 /**
  * AI Meeting Block E2E test helpers.
@@ -10,7 +10,7 @@ import { Page, Locator, expect } from '@playwright/test';
  * data-ai-meeting-active, text content) — no data-testid attributes required.
  */
 
-export interface SpeakerInput {
+interface SpeakerInput {
   id: string;
   name?: string;
   email?: string;
@@ -18,14 +18,15 @@ export interface SpeakerInput {
   content: string;
 }
 
-export interface AIMeetingBlockOptions {
+interface AIMeetingBlockOptions {
   title?: string;
+  /** An empty string creates Desktop's childless Summary section. Omit to test section repair. */
   summary?: string;
   notes?: string;
   speakers?: SpeakerInput[];
   /** Desktop's notes-first flag: starts on Notes until a summary exists, without hiding tabs */
   showNotesDirectly?: boolean;
-  /** Persisted tab index (0=summary, 1=notes, 2=transcript) */
+  /** Position among Desktop's visible tabs, with Notes at index 0 until a summary exists. */
   selectedTabIndex?: number;
   summaryTemplate?: string;
   summaryDetail?: string;
@@ -150,11 +151,13 @@ export async function injectAIMeetingBlock(
       }
 
       // --- Summary Section ---
-      if (opts.summary) {
+      if (opts.summary !== undefined) {
         const summaryBlockId = generateId();
+
         result.summaryBlockId = summaryBlockId;
         const summaryChildren = createBlock(summaryBlockId, 'ai_meeting_summary', meetingBlockId);
-        createParagraph(summaryBlockId, opts.summary, summaryChildren);
+
+        if (opts.summary) createParagraph(summaryBlockId, opts.summary, summaryChildren);
         meetingChildren.push([summaryBlockId]);
       }
 
@@ -231,33 +234,6 @@ export async function setupEditorWithCleanPage(
 }
 
 /**
- * Clear editor content without re-signing in. Use between tests in the same
- * session to quickly reset the editor for the next block injection.
- */
-export async function clearEditorContent(page: Page) {
-  const { EditorSelectors } = await import('./selectors');
-
-  const editor = EditorSelectors.slateEditor(page);
-  await editor.click({ force: true });
-  await page.keyboard.press('Meta+A');
-  await page.keyboard.press('Backspace');
-  await page.waitForTimeout(500);
-}
-
-/**
- * Navigate to the Getting Started page (if not already there) and clear it.
- * Much faster than full setupEditorWithCleanPage since it skips sign-in.
- */
-export async function navigateAndClearEditor(page: Page) {
-  // Click Getting started in sidebar
-  await page.getByTestId('page-name').filter({ hasText: 'Getting started' }).first().click();
-  await page.waitForTimeout(1000);
-
-  await page.keyboard.press('Escape');
-  await clearEditorContent(page);
-}
-
-/**
  * AI Meeting block selectors — uses existing DOM classes/attributes, no data-testid needed.
  *
  * The component renders:
@@ -312,7 +288,7 @@ export const AIMeetingSelectors = {
     page.locator('.ai-meeting-block').getByRole('button', { name: 'More actions', exact: true }),
   /** The copy button inside the more menu popover */
   copyButton: (page: Page) =>
-    page.locator('.MuiPopover-paper button').filter({ hasText: /^Copy (summary|notes|transcript)$/ }),
+    page.getByRole('dialog', { name: 'More actions' }).getByRole('button', { name: /^Copy (summary|notes|transcript)$/ }),
   /** Inline reference badge by number */
   refBadge: (page: Page, number: number) =>
     page.getByRole('button', { name: 'View sources', exact: true }).filter({ hasText: new RegExp(`^${number}$`) }),

@@ -2,7 +2,7 @@ import axios from 'axios';
 import MockAdapter from 'axios-mock-adapter';
 
 import { getAxios, initAPIService } from '../core';
-import { deleteMeetingTranscript, getMeetingParagraphs, getMeetingTranscript, getMeetingUsage, submitMeetingTranscript, uploadMeetingAudio } from '../meeting-api';
+import { coordinateMeeting, getMeetingStreamingToken, deleteMeetingTranscript, getMeetingParagraphs, getMeetingTranscript, getMeetingUsage, submitMeetingTranscript, uploadMeetingAudio } from '../meeting-api';
 
 jest.mock('@/application/session/token', () => ({
   captureTokenSession: jest.fn(() => ({ generation: 1, userId: 'test-user' })),
@@ -39,6 +39,28 @@ describe('Flutter meeting HTTP contract', () => {
   });
   afterEach(() => { http.reset(); storage.reset(); });
   afterAll(() => { http.restore(); storage.restore(); });
+
+  it('sends a web recording session to the workspace coordinator and token issuer only when present', async () => {
+    const session = '55cf2d31-900a-4fb7-b155-82f77e2671e0';
+    const signal = new AbortController().signal;
+
+    http
+      .onPost(matchCloudPath('/api/meeting/workspace/v2/coordinate'))
+      .reply(200, { code: 0, data: { status: 'granted', ttl_seconds: 90 } });
+    http
+      .onPost(matchCloudPath('/api/meeting/workspace/v2/streaming-token'))
+      .reply(200, { code: 0, data: { token: 'test' } });
+    await expect(coordinateMeeting('workspace', session, { action: 'acquire' }, signal)).resolves.toEqual({
+      status: 'granted',
+      ttl_seconds: 90,
+    });
+    await getMeetingStreamingToken('workspace', signal, session);
+    await getMeetingStreamingToken('workspace', signal);
+    expect(http.history.post[0].signal).toBe(signal);
+    expect(JSON.parse(http.history.post[0].data)).toEqual({ action: 'acquire', client: 'web', session_id: session });
+    expect(JSON.parse(http.history.post[1].data)).toHaveProperty('recording_session_id', session);
+    expect(JSON.parse(http.history.post[2].data)).not.toHaveProperty('recording_session_id');
+  });
 
   it('uploads large audio via Flutter’s signed storage flow and returns the download URL without exposing AppFlowy auth to storage', async () => {
     // Matches the size that received HTTP 413 on the old direct-upload route.

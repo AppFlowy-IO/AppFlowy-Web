@@ -289,6 +289,7 @@ export function databaseCatalogViewToView(databaseId: string, view: WorkspaceDat
       embedded: view.embedded,
       is_database_container: view.is_container,
       is_space: false,
+      ...(view.is_container && view.database_kind ? { database_kind: view.database_kind } : {}),
       ...(view.dashboard_owner ? { dashboard_owner: view.dashboard_owner } : {}),
     },
     children: [],

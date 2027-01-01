@@ -1,4 +1,3 @@
-import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import { utf8ByteLength } from 'lib0/string';
 import { v4 as uuidv4 } from 'uuid';
 import * as Y from 'yjs';
@@ -8,6 +7,7 @@ import { DatabaseCopyCancelled } from '@/application/database-block';
 import { viewMembershipRowOrders } from '@/application/database-yjs/row-placements-doc';
 import { getMetaJSON } from '@/application/database-yjs/row_meta';
 import type { DatabaseRowTemplate } from '@/application/database-yjs/template';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import {
   captureDatabaseStorageFence,
   matchesDatabaseStorageFence,
@@ -46,6 +46,8 @@ export interface CloudRowCreationIntent extends PreparedRowIntent {
   pageViewId?: string;
   rowKey: string;
   assertCurrent(): void;
+  /** The first write can now outlive the initiating UI. */
+  onDispatch?(): void;
   registerRow(): Promise<YDoc>;
   confirmDatabaseViewCreation?: () => boolean | Promise<boolean>;
   template?: DatabaseRowTemplate;
@@ -369,9 +371,12 @@ async function publishCloudRow(intent: CloudRowCreationIntent): Promise<string> 
     }
 
     assertCurrent();
+    // Reads and repairs must not consume the reservation. Even a prepared
+    // write may await token refresh before its first transport attempt.
+    const submissionOwner = intent.onDispatch ? { ...owner, onDispatch: intent.onDispatch } : owner;
     const receipt = graph
-      ? await submitTemplateRow(owner, databaseId, graph, version, controller.signal, deadline)
-      : await postDefaultRowCreation(owner, databaseId, request, controller.signal, deadline);
+      ? await submitTemplateRow(submissionOwner, databaseId, graph, version, controller.signal, deadline)
+      : await postDefaultRowCreation(submissionOwner, databaseId, request, controller.signal, deadline);
 
     assertCurrent();
     validateReceipt(receipt, request, databaseId, version);

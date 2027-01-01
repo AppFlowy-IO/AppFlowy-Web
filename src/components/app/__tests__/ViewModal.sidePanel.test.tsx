@@ -51,8 +51,13 @@ jest.mock('@/components/main/app.hooks', () => ({ useCurrentUser: () => ({ email
 jest.mock('@/components/document', () => ({ Document: () => <MockPage /> }));
 jest.mock('@/components/app/DatabaseView', () => ({
   __esModule: true,
-  default: ({ panelSearch, setPanelSearch }: { panelSearch?: URLSearchParams; setPanelSearch?: SetPanelSearch }) => (
+  default: ({ panelSearch, setPanelSearch, onCloseRowPeek }: {
+    panelSearch?: URLSearchParams;
+    setPanelSearch?: SetPanelSearch;
+    onCloseRowPeek?: () => void;
+  }) => (
     <MockPage>
+      {onCloseRowPeek && <button onClick={onCloseRowPeek}>Close row peek</button>}
       <output data-testid='panel-search'>{panelSearch?.toString()}</output>
       <button
         onClick={() =>
@@ -166,6 +171,38 @@ describe('a source opened beside a chat', () => {
     render(<ViewModal viewId={viewId} open onClose={mockNoop} />);
 
     expect((await screen.findByTestId('page')).getAttribute('data-title-takes-cursor')).toBe('true');
+  });
+
+  it('keeps a pending meeting row dismissible without flashing a second page panel', () => {
+    mockLayout = ViewLayout.Grid;
+    const close = jest.fn();
+
+    const { unmount } = render(
+      <ViewModal
+        viewId={viewId}
+        open
+        onClose={close}
+        previewOptions={{ placement: 'side', rowId: 'meeting-row', rowPeek: true }}
+      />
+    );
+
+    expect(screen.queryByTestId('chat-source-panel')).toBeNull();
+    expect(screen.getByRole('button', { name: 'button.close' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(close).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it('gives Grid the meeting row and close action without a second page panel', async () => {
+    mockLayout = ViewLayout.Grid;
+    const close = jest.fn();
+
+    render(<ViewModal viewId={viewId} open onClose={close}
+      previewOptions={{ placement: 'side', rowId: 'meeting-row', rowPeek: true }} />);
+    expect((await screen.findByTestId('panel-search')).textContent).toBe('r=meeting-row');
+    expect(screen.queryByTestId('chat-source-panel')).toBeNull();
+    fireEvent.click(screen.getByText('Close row peek'));
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
   it('routes Escape to a database dialog while its content loads', () => {

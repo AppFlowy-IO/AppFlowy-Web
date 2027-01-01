@@ -28,6 +28,33 @@ jest.mock('@/assets/icons/dashboard.svg', () => ({
 }));
 
 describe('PageIcon', () => {
+  const meeting = { layout: ViewLayout.Grid, extra: { is_database_container: true, database_kind: 'meeting' } };
+
+  it('uses the Meeting Note glyph only on a typed database container', () => {
+    const { container, rerender } = render(<PageIcon view={meeting} className='h-5 w-5' />);
+
+    expect(screen.getByTestId('meeting-note-database-icon').getAttribute('class')).toBe('h-5 w-5');
+
+    rerender(<PageIcon view={{ layout: ViewLayout.Grid, extra: { is_database_container: true } }} />);
+    expect(screen.queryByTestId('meeting-note-database-icon')).toBeNull();
+    expect(container.querySelector('svg')).toBeTruthy();
+
+    rerender(<PageIcon view={{ layout: ViewLayout.Grid, extra: { database_kind: 'meeting' } }} />);
+    expect(screen.queryByTestId('meeting-note-database-icon')).toBeNull();
+    expect(container.querySelector('svg')).toBeTruthy();
+  });
+
+  it('respects custom icons and hidden layout fallbacks on Meeting Note databases', () => {
+    const icon = { ty: ViewIconType.Emoji, value: '📌' };
+    const { rerender } = render(<PageIcon view={{ ...meeting, icon }} />);
+
+    expect(screen.getByText(icon.value)).toBeTruthy();
+    expect(screen.queryByTestId('meeting-note-database-icon')).toBeNull();
+
+    rerender(<PageIcon view={meeting} hideLayoutFallback />);
+    expect(screen.queryByTestId('meeting-note-database-icon')).toBeNull();
+  });
+
   it('renders the List layout icon', () => {
     render(<PageIcon view={{ layout: ViewLayout.List }} />);
 

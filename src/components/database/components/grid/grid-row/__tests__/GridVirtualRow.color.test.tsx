@@ -20,6 +20,7 @@ jest.mock('@/components/database/components/grid/controls/HoverControls', () => 
 jest.mock('@/components/database/components/sorts/ClearSortingConfirm', () => ({ ClearSortingConfirm: () => null }));
 jest.mock('@/components/database/grid/useGridContext', () => ({
   useGridContext: () => ({ isGrouped: false }),
+  useGridOptions: () => ({}),
   useGridInteractionActions: () => ({ setHoverRowKey: jest.fn() }),
   useIsGridRowActive: () => false,
 }));

@@ -36,8 +36,12 @@ import {
   useScheduleDeferredCleanup,
   useSetOpenPageModalEffectiveViewId,
 } from '@/components/app/app.hooks';
+import {
+  PAGE_PREVIEW_WIDTH,
+  type PagePreviewOptions,
+  ViewPermissionPendingContext,
+} from '@/components/app/contexts/AppNavigationContext';
 import DatabaseView from '@/components/app/DatabaseView';
-import { PAGE_PREVIEW_WIDTH, type PagePreviewOptions } from '@/components/app/contexts/AppNavigationContext';
 import MoreActions from '@/components/app/header/MoreActions';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
 import { type SetPanelSearch, usePanelSearch } from '@/components/app/hooks/usePanelSearch';
@@ -51,6 +55,7 @@ import {
   useViewOperations,
 } from '@/components/app/hooks/useViewOperations';
 import MovePagePopover from '@/components/app/view-actions/MovePagePopover';
+import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
 import { Document } from '@/components/document';
 import RecordNotFound from '@/components/error/RecordNotFound';
 import {
@@ -327,7 +332,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
 
   // New options are another opening, so choosing the same source again returns the keyboard to it.
   useEffect(() => {
-    if (!open || !sidePanel) return;
+    if (!open || !sidePanel || previewOptions?.rowPeek) return;
     const trigger = document.activeElement;
     const panel = ref.current;
 
@@ -456,7 +461,11 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
       default:
         return null;
     }
-  }, [layout]) as React.FC<ViewComponentProps & { panelSearch?: URLSearchParams; setPanelSearch?: SetPanelSearch }>;
+  }, [layout]) as React.FC<ViewComponentProps & {
+    panelSearch?: URLSearchParams;
+    setPanelSearch?: SetPanelSearch;
+    onCloseRowPeek?: () => void;
+  }>;
 
   const viewDom = useMemo(() => {
     // A visibility-triggered re-probe temporarily removes the permission entry.
@@ -467,6 +476,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
       <View
         key={previewOptions?.rowId}
         {...(sidePanel && View === DatabaseView && { panelSearch, setPanelSearch })}
+        {...(previewOptions?.rowPeek && View === DatabaseView && { onCloseRowPeek: handleClose })}
         requestInstance={requestInstance}
         workspaceId={workspaceId || ''}
         doc={doc.doc}
@@ -516,6 +526,8 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
   }, [
     doc,
     previewOptions?.rowId,
+    previewOptions?.rowPeek,
+    handleClose,
     sidePanel,
     panelSearch,
     setPanelSearch,
@@ -571,9 +583,24 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
     };
   }, [eventEmitter, effectiveViewId, currentUser?.email]);
 
+  if (previewOptions?.rowPeek && open) {
+    const failed = notFound || (hasResolvedView && View !== DatabaseView);
+
+    if (failed || !viewDom) return <RowPeekPending onClose={handleClose} failed={failed} />;
+    return (
+      <ViewPermissionPendingContext.Provider value={!probedObjectPermission}>
+        {viewDom}
+      </ViewPermissionPendingContext.Provider>
+    );
+  }
+
   const content = <>
     {renderModalTitle()}
-    {notFound ? <RecordNotFound viewId={effectiveViewId} /> : <div className={'h-full w-full'}>{viewDom}</div>}
+    {notFound ? <RecordNotFound viewId={effectiveViewId} /> : (
+      <ViewPermissionPendingContext.Provider value={!probedObjectPermission}>
+        <div className={'h-full w-full'}>{viewDom}</div>
+      </ViewPermissionPendingContext.Provider>
+    )}
   </>;
 
   if (sidePanel && open) {

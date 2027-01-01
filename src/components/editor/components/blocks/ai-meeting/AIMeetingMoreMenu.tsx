@@ -1,79 +1,76 @@
-import Tooltip from '@mui/material/Tooltip';
-import { memo, useCallback, useState } from 'react';
+import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as MoreIcon } from '@/assets/ai-transcript/summary-more.svg';
-import { Popover } from '@/components/_shared/popover';
+import { ReactComponent as ControllerIcon } from '@/assets/icons/controller.svg';
 import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+import { MeetingActionHint } from './MeetingActionHint';
 
 import type { CopyMeta } from './ai-meeting.utils';
 
 interface AIMeetingMoreMenuProps {
   activeCopyItem: CopyMeta;
   onCopy: () => Promise<boolean | void>;
+  besideStart: boolean;
+  notesSummary?: ReactNode;
+  onShareTab?: () => void;
 }
 
-export const AIMeetingMoreMenu = memo(({ activeCopyItem, onCopy }: AIMeetingMoreMenuProps) => {
+export const AIMeetingMoreMenu = memo(({ activeCopyItem, onCopy, besideStart, notesSummary, onShareTab }: AIMeetingMoreMenuProps) => {
   const { t } = useTranslation();
-  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  const menuOpen = Boolean(menuAnchor);
-  const handleMenuClose = useCallback(() => setMenuAnchor(null), []);
-
-  const handleCopyClick = useCallback(async () => {
-    await onCopy();
-    handleMenuClose();
-  }, [handleMenuClose, onCopy]);
+  const [open, setOpen] = useState(false);
+  const label = t('document.aiMeeting.regenerate.moreActions');
 
   return (
-    <>
-      <Button
-        type='button'
-        variant='ghost'
-        size='icon-lg'
-        aria-label={t('document.aiMeeting.regenerate.moreActions')}
-        onClick={(event) => setMenuAnchor(event.currentTarget)}
-        className='rounded-lg p-1.5 text-icon-secondary'
-      >
-        <MoreIcon aria-hidden className="h-5 w-5 [&_[fill='#6F748C']]:fill-current [&_[stroke]]:stroke-current" />
-      </Button>
-      <Popover
-        open={menuOpen}
-        anchorEl={menuAnchor}
-        onClose={handleMenuClose}
-        anchorOrigin={{
-          vertical: 'bottom',
-          horizontal: 'right',
-        }}
-        transformOrigin={{
-          vertical: 'top',
-          horizontal: 'right',
-        }}
-      >
-        <div className="flex w-[240px] flex-col p-2 text-sm">
-          {activeCopyItem.hasContent ? (
-            <button
-              type="button"
-              className="flex items-center gap-2 rounded-md px-3 py-2 text-left text-text-primary hover:bg-fill-list-hover"
-              onClick={() => { void handleCopyClick(); }}
-            >
-              {t(activeCopyItem.labelKey)}
-            </button>
-          ) : (
-            <Tooltip title={t('document.aiMeeting.copy.noContent')}>
-              <span>
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-text-tertiary"
-                  disabled
-                >
-                  {t(activeCopyItem.labelKey)}
-                </button>
-              </span>
-            </Tooltip>
-          )}
-        </div>
-      </Popover>
-    </>
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tooltip delayDuration={500}>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button type='button' variant='ghost' size='icon-lg' aria-label={label} className='text-icon-secondary'>
+              {besideStart ? (
+                <ControllerIcon aria-hidden className='h-5 w-5' />
+              ) : (
+                <MoreIcon aria-hidden className='h-5 w-5 [&_[fill]]:fill-current [&_[stroke]]:stroke-current' />
+              )}
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+      <PopoverContent align='end' aria-label={label} className='flex flex-col items-start gap-2 p-2'>
+        {onShareTab && (
+          <Button
+            type='button'
+            variant='ghost'
+            className='w-full justify-start'
+            onClick={() => {
+              onShareTab();
+              setOpen(false);
+            }}
+          >
+            {t('document.aiMeeting.meetingAudio')}
+          </Button>
+        )}
+        <MeetingActionHint reason={activeCopyItem.hasContent ? undefined : t('document.aiMeeting.copy.noContent')}>
+          <Button
+            type='button'
+            variant='ghost'
+            className='w-full justify-start'
+            disabled={!activeCopyItem.hasContent}
+            onClick={async () => {
+              await onCopy();
+              setOpen(false);
+            }}
+          >
+            {t(activeCopyItem.labelKey)}
+          </Button>
+        </MeetingActionHint>
+        {notesSummary}
+      </PopoverContent>
+    </Popover>
   );
 });
 

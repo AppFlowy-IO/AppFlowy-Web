@@ -137,7 +137,7 @@ test.describe('AI Meeting Block - Title Editing', () => {
     }
 
     await injectAIMeetingBlock(page, {
-      notes: 'Some notes here.',
+      notes: '',
     });
     await page.waitForTimeout(1500);
 

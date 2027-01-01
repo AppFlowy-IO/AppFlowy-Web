@@ -817,7 +817,8 @@ test.each([
     const rendersOf = (rowKey: string) => rowRenders.mock.calls.filter(([key]) => key === rowKey).length;
 
     try {
-      await waitFor(() => expect(screen.getByText('field-7 row-1')).toBeInTheDocument());
+      // A widget mounts only two overscan columns after the five visible columns.
+      await waitFor(() => expect(screen.getByText(widget ? 'field-6 row-1' : 'field-7 row-1')).toBeInTheDocument());
       await act(() => jest.runOnlyPendingTimers());
       expect(screen.queryAllByTestId('row-accessory-button')).toHaveLength(0);
       expect(rowDragRegistrations()).toEqual(NO_DRAG_REGISTRATIONS);

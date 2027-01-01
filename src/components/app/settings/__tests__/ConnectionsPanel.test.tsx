@@ -8,6 +8,7 @@ import * as IntegrationService from '@/application/services/domains/integration'
 
 import { ConnectionsPanel } from '../ConnectionsPanel';
 
+jest.mock('@/components/app/hooks/useMeetingEnabled', () => ({ useMeetingEnabled: () => true }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: mockTranslator }),
 }));
@@ -15,7 +16,10 @@ jest.mock('sonner', () => ({ toast: { error: jest.fn() } }));
 jest.mock('@/application/services/domains/integration', () => ({
   getConfiguredProviders: jest.fn(),
   listConnections: jest.fn(),
+  listCalendars: jest.fn(),
   connectProvider: jest.fn(),
+  calendarServer: jest.fn(),
+  connectICloudCalendar: jest.fn(),
   confirmConnection: jest.fn(),
   disconnectConnection: jest.fn(),
   getConnectionEmail: jest.fn(),
@@ -78,16 +82,66 @@ describe('Connections settings', () => {
     expect(screen.getByRole('menuitem', { name: 'Google Calendar' })).toBeTruthy();
   });
 
-  it('keeps a connected calendar manageable while Web meeting reminders are disabled', async () => {
+  it('clears iCloud credentials on submit, hides sensitive errors and refreshes after success', async () => {
+    api.getConfiguredProviders.mockResolvedValue(['icloud-calendar']);
+    api.calendarServer.mockReturnValue('https://cloud.example.test');
+    api.connectICloudCalendar.mockRejectedValueOnce(new Error('private response')).mockResolvedValueOnce(undefined);
+    render(<ConnectionsPanel workspaceId='workspace' />);
+    fireEvent.click(await screen.findByTestId('connect-icloud-calendar'));
+    const email = await screen.findByLabelText('Apple Account email');
+    const password = screen.getByLabelText('App-specific password');
+    const submit = within(screen.getByRole('dialog')).getByRole('button', { name: 'Connect' });
+
+    fireEvent.change(email, { target: { value: 'test@example.test' } });
+    fireEvent.change(password, { target: { value: 'app-only' } });
+    fireEvent.click(submit);
+    expect(password.value).toBe('');
+    expect((await screen.findByRole('alert')).textContent).toBe(translations.settings.connections.appleFailed);
+    expect(screen.queryByText('private response')).toBeNull();
+    api.listConnections.mockResolvedValue([{ ...calendar, provider: 'icloud-calendar' }]);
+    fireEvent.change(password, { target: { value: 'another' } });
+    fireEvent.click(submit);
+    expect(await screen.findByTestId('connection-calendar-1')).toBeTruthy();
+    expect(api.connectICloudCalendar).toHaveBeenCalledTimes(2);
+    expect(api.connectProvider).not.toHaveBeenCalled();
+    expect(api.getConnectionEmail).not.toHaveBeenCalled();
+  });
+
+  it('shows calendar reminder preferences alongside the connected account', async () => {
     api.listConnections.mockResolvedValue([calendar]);
     render(<ConnectionsPanel workspaceId='workspace' />);
 
     const row = await screen.findByTestId('connection-calendar-1');
 
-    expect(screen.queryByText(translations.settings.connections.calendarReminderHint)).toBeNull();
+    expect(screen.getByText(translations.settings.connections.calendarReminderHint)).toBeTruthy();
     expect(screen.queryByRole('button', { name: translations.settings.connections.enableBrowserNotifications })).toBeNull();
-    openMenu(within(row).getByRole('button'));
+    openMenu(within(row).getByRole('button', { name: /Manage connection/ }));
     expect(await screen.findByRole('menuitem', { name: 'Disconnect account' })).toBeTruthy();
+  });
+
+  it('keeps each calendar label and check mark in sync and discards unsaved choices', async () => {
+    api.listConnections.mockResolvedValue([calendar]);
+    api.listCalendars.mockResolvedValue([
+      { id: 'home', name: 'Personal', is_primary: true },
+      { id: 'work', name: 'Team events', is_primary: false },
+    ]);
+    render(<ConnectionsPanel workspaceId='workspace' />);
+    const choose = await screen.findByRole('button', { name: 'Choose calendars' });
+
+    fireEvent.click(choose);
+    const personal = await screen.findByRole('checkbox', { name: 'Personal', checked: true });
+
+    expect(screen.getByRole('checkbox', { name: 'Team events', checked: false })).toBeTruthy();
+    fireEvent.click(screen.getByText('Team events'));
+    expect(screen.getByRole('checkbox', { name: 'Team events', checked: true })).toBeTruthy();
+    expect(screen.getAllByTestId('checkbox-checked-icon')).toHaveLength(2);
+    fireEvent.click(personal);
+    expect(screen.getByRole('checkbox', { name: 'Personal', checked: false })).toBeTruthy();
+    expect(screen.getAllByTestId('checkbox-checked-icon')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(choose);
+    expect(await screen.findByRole('checkbox', { name: 'Personal', checked: true })).toBeTruthy();
+    expect(screen.getByRole('checkbox', { name: 'Team events', checked: false })).toBeTruthy();
   });
 
   it('does not open a popup for unconfigured providers and refreshes after server setup', async () => {
@@ -101,7 +155,7 @@ describe('Connections settings', () => {
     expect(screen.getByTestId('connect-google-calendar').disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Add connection' }).disabled).toBe(true);
     expect(
-      screen.getByText('Unavailable connections: Google Drive, Google Calendar. Ask your administrator to enable them.')
+      screen.getByText('Unavailable connections: Google Drive, Google Calendar, Outlook Calendar, iCloud Calendar. Ask your administrator to enable them in Settings → Connections.')
     ).toBeTruthy();
     fireEvent.click(driveButton);
     expect(open).not.toHaveBeenCalled();
@@ -128,7 +182,7 @@ describe('Connections settings', () => {
     render(<ConnectionsPanel workspaceId='workspace' />);
     fireEvent.click(await screen.findByTestId('connect-google-drive'));
     expect(
-      await screen.findByText('Unavailable connections: Google Drive. Ask your administrator to enable them.')
+      await screen.findByText('Unavailable connections: Google Drive, Outlook Calendar, iCloud Calendar. Ask your administrator to enable them in Settings → Connections.')
     ).toBeTruthy();
     expect(popup.close).toHaveBeenCalled();
     expect(screen.getByTestId('connect-google-drive').disabled).toBe(true);
@@ -309,6 +363,34 @@ describe('Connections settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await screen.findByText('actual@example.com');
     expect(api.getConnectionEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it('prevents duplicate disconnects and dismissal while the confirmation is pending', async () => {
+    let finish!: (result: { success: boolean }) => void;
+
+    api.listConnections.mockResolvedValue([drive]);
+    api.disconnectConnection.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      })
+    );
+    render(<ConnectionsPanel workspaceId='workspace' />);
+    openMenu(await screen.findByRole('button', { name: 'Manage connection for stored@example.com' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Disconnect account' }));
+    const prompt = await screen.findByRole('alertdialog', { name: 'Disconnect "stored@example.com"?' });
+    const confirm = within(prompt).getByRole('button', { name: 'Disconnect' });
+    const cancel = within(prompt).getByRole('button', { name: 'Cancel' });
+
+    fireEvent.click(confirm);
+    expect(confirm.getAttribute('aria-busy')).toBe('true');
+    expect(cancel.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(confirm);
+    fireEvent.keyDown(prompt, { key: 'Escape' });
+    expect(api.disconnectConnection).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('alertdialog')).toBe(prompt);
+    await act(async () => finish({ success: true }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByTestId('connection-drive-1')).toBeNull();
   });
 
   it('preserves accounts on disconnect failure and removes only the confirmed account on success', async () => {

@@ -60,7 +60,13 @@ export function MobileWidgetSearchField({ className }: { className?: string }) {
       role='search'
     >
       <SearchIcon aria-hidden='true' className='h-5 w-5 shrink-0 text-icon-secondary' />
-      <DatabaseSearchInput mobile value={inputValue} onChange={setInputValue} onEscape={closeSearch} />
+      <DatabaseSearchInput
+        mobile
+        value={inputValue}
+        setQuery={setQuery}
+        onChange={setInputValue}
+        onEscape={closeSearch}
+      />
       {inputValue ? (
         <Button
           aria-label={t('button.clear')}

@@ -6,16 +6,21 @@ import { MemoryRouter } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import * as Y from 'yjs';
 
+import { DatabaseContext, type DatabaseContextState } from '@/application/database-yjs';
+import { requestMeetingStart } from '@/application/integrations/meeting-start';
 import { initAPIService } from '@/application/services/js-services/http/core';
 import { YjsEditor } from '@/application/slate-yjs';
-import { CustomEditor } from '@/application/slate-yjs/command';
 import { YHistoryEditor } from '@/application/slate-yjs/plugins/withHistory';
 import { slateContentInsertToYData, yDocToSlateContent } from '@/application/slate-yjs/utils/convert';
 import { getBlockEntry } from '@/application/slate-yjs/utils/editor';
 import { initializeDocumentStructure, getDocument } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, CreatePagePayload, View, ViewLayout, YDoc, YjsEditorKey } from '@/application/types';
+import { useMeetingAvailability } from '@/components/app/hooks/useMeetingEnabled';
 import { useServerInfo } from '@/components/app/hooks/useServerInfo';
+import { FeedDocumentPreview } from '@/components/database/feed/FeedDocumentPreview';
 import { Editor } from '@/components/editor';
+import { updateMeetingData } from '@/components/editor/components/blocks/ai-meeting/ai-meeting.import';
+import { MeetingRecorderProvider } from '@/components/editor/components/blocks/ai-meeting/MeetingRecorderProvider';
 import AppTheme from '@/components/main/AppTheme';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { i18nInstance } from '@/i18n/config';
@@ -25,12 +30,13 @@ import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 initAPIService({ baseURL: location.origin, gotrueURL: location.origin, wsURL: '' });
 const doc = new Y.Doc() as YDoc;
+const params = new URLSearchParams(location.search);
 const saved = localStorage.getItem('code-block-fixture');
 
 if (saved) Y.applyUpdate(doc, new Uint8Array(JSON.parse(saved)));
 else {
   initializeDocumentStructure(doc, true);
-  const seed = new URLSearchParams(location.search).get('seed');
+  const seed = params.get('seed');
 
   if (seed) {
     const blocks = JSON.parse(seed);
@@ -43,12 +49,42 @@ else {
     );
   }
 }
+
+const workspaceId = '00000000-0000-4000-8000-000000000001';
+const viewId = '00000000-0000-4000-8000-000000000002';
+
+// Import the same module as the editor so Vite's versioned URLs share the pending intent.
+if (params.has('calendar-start')) {
+  requestMeetingStart({ workspaceId, documentId: viewId, userId: 'fixture' });
+}
+
+const feed = { workspaceId, loadRowDocument: async () => doc } as unknown as DatabaseContextState;
 const events = new EventEmitter();
 let editor: YjsEditor;
 
+// A Desktop client has its own Yjs document and does not set a Web recording ID.
+function syncDesktopMeeting(recording_state: 'recording' | 'paused') {
+  const remote = new Y.Doc();
+  const meeting = editor.children.find((node) => 'type' in node && node.type === BlockType.AIMeetingBlock);
+
+  if (!meeting || !('blockId' in meeting) || !meeting.blockId) throw new Error('Missing meeting note');
+  Y.applyUpdate(remote, Y.encodeStateAsUpdate(doc));
+  const sharedRoot = remote.getMap(YjsEditorKey.data_section);
+
+  updateMeetingData({ sharedRoot } as YjsEditor, meeting.blockId, { recording_state, transcription_type: 'realtime' });
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(remote, Y.encodeStateVector(doc)));
+  remote.destroy();
+}
+
 function Fixture() {
-  useServerInfo(new URLSearchParams(location.search).has('server-info'), getCloudBaseURL());
+  useServerInfo(params.has('server-info'), getCloudBaseURL());
   const [readOnly, setReadOnly] = useState(false);
+  const [away, setAway] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const recording = params.has('recording');
+  const availability = useMeetingAvailability();
+  const desktopHandoff = params.has('desktop-handoff');
+  const signedIn = desktopHandoff || params.has('preferences');
   const [snapshot, setSnapshot] = useState('');
   const [ready, setReady] = useState(false);
   const [createdPage, setCreatedPage] = useState<CreatePagePayload>();
@@ -71,7 +107,22 @@ function Fixture() {
   return (
     <MemoryRouter>
       <AFConfigContext.Provider
-        value={{ isAuthenticated: false, openLoginModal: () => undefined, updateCurrentUser: async () => undefined }}
+        value={{
+          isAuthenticated: signedIn,
+          authenticatedUserId: signedIn ? 'fixture' : undefined,
+          currentUser: desktopHandoff
+            ? {
+                uid: 'fixture',
+                uuid: 'fixture',
+                email: 'alex+meetings@example.test',
+                name: 'Alex',
+                avatar: null,
+                latestWorkspaceId: workspaceId,
+              }
+            : undefined,
+          openLoginModal: () => undefined,
+          updateCurrentUser: async () => undefined,
+        }}
       >
         <div
           className='min-h-screen bg-surface-primary text-text-primary'
@@ -95,27 +146,56 @@ function Fixture() {
               Remote edit
             </button>
           </div>
-          <Editor
-            doc={doc}
-            workspaceId='00000000-0000-4000-8000-000000000001'
-            viewId='00000000-0000-4000-8000-000000000002'
-            readOnly={readOnly}
-            eventEmitter={events}
-            addPage={async (_parentId, payload) => {
-              setCreatedPage(payload);
-              return { view_id: 'code-child-page' };
-            }}
-            loadViewMeta={async (view_id) => ({ view_id, name: 'Code child page', layout: ViewLayout.Document } as View)}
-            openPageModal={setOpenedPage}
-            onEditorConnected={(value) => {
-              editor = value;
-              setReady(true);
-            }}
-            onSelectionChange={(value) =>
-              setSelectionInCode(!!value.selection && getBlockEntry(value)?.[0].type === BlockType.CodeBlock)
-            }
-          />
-          <output hidden data-testid='code-document-snapshot' data-ready={ready} data-selection-in-code={selectionInCode}>
+          {recording && <button onClick={() => setAway(!away)}>{away ? 'Return to document' : 'Leave meeting'}</button>}
+          <MeetingRecorderProvider
+            workspaceId={workspaceId}
+            userId='fixture'
+            enabled={recording && availability}
+            toView={async () => setAway(false)}
+          >
+            {!away && (
+              <Editor
+                doc={doc}
+                workspaceId={workspaceId}
+                viewId={viewId}
+                readOnly={readOnly}
+                eventEmitter={events}
+                addPage={async (_parentId, payload) => {
+                  setCreatedPage(payload);
+                  return { view_id: 'code-child-page' };
+                }}
+                loadViewMeta={async (view_id) =>
+                  ({ view_id, name: 'Code child page', layout: ViewLayout.Document } as View)
+                }
+                openPageModal={setOpenedPage}
+                onEditorConnected={(value) => {
+                  editor = value;
+                  setReady(true);
+                }}
+                onSelectionChange={(value) =>
+                  setSelectionInCode(!!value.selection && getBlockEntry(value)?.[0].type === BlockType.CodeBlock)
+                }
+              />
+            )}
+            {recording && (
+              <>
+                <button onClick={() => setPreview(true)}>Show feed preview</button>
+                <button onClick={() => syncDesktopMeeting('recording')}>Sync Desktop recording</button>
+                <button onClick={() => syncDesktopMeeting('paused')}>Sync Desktop pause</button>
+              </>
+            )}
+            {preview && (
+              <DatabaseContext.Provider value={feed}>
+                <FeedDocumentPreview documentId={viewId} rowId='meeting-row' />
+              </DatabaseContext.Provider>
+            )}
+          </MeetingRecorderProvider>
+          <output
+            hidden
+            data-testid='code-document-snapshot'
+            data-ready={ready}
+            data-selection-in-code={selectionInCode}
+          >
             {snapshot}
           </output>
           <output hidden data-testid='code-created-page'>

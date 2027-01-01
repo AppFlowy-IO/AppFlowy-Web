@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type Ref, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
@@ -17,28 +17,40 @@ export function DatabaseSearchInput({
   value,
   onChange,
   onEscape,
+  setQuery,
+  inputRef,
+  label,
+  debounceMs = DATABASE_SEARCH_DEBOUNCE_MS,
   mobile = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   onEscape: () => void;
+  setQuery: (query: string) => void;
+  inputRef?: Ref<HTMLInputElement>;
+  label?: string;
+  debounceMs?: number;
   mobile?: boolean;
 }) {
   const { t } = useTranslation();
-  const { setQuery } = useDatabaseSearch();
   const [composing, setComposing] = useState(false);
 
   useEffect(() => {
     if (composing) return;
+    if (!debounceMs) {
+      setQuery(value.trim());
+      return;
+    }
 
-    const timeout = window.setTimeout(() => setQuery(value.trim()), DATABASE_SEARCH_DEBOUNCE_MS);
+    const timeout = window.setTimeout(() => setQuery(value.trim()), debounceMs);
 
     return () => window.clearTimeout(timeout);
-  }, [composing, value, setQuery]);
+  }, [composing, value, setQuery, debounceMs]);
 
   return (
     <input
-      aria-label={t('search.label')}
+      ref={inputRef}
+      aria-label={label ?? t('search.label')}
       autoFocus
       className={cn(
         'h-full min-w-0 flex-1 bg-transparent text-text-primary outline-none placeholder:text-text-tertiary',
@@ -48,7 +60,10 @@ export function DatabaseSearchInput({
       enterKeyHint='search'
       onChange={(event) => onChange(event.target.value)}
       onCompositionStart={() => setComposing(true)}
-      onCompositionEnd={() => setComposing(false)}
+      onCompositionEnd={(event) => {
+        onChange(event.currentTarget.value);
+        setComposing(false);
+      }}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return;
 
@@ -84,8 +99,46 @@ export function DatabaseSearchAction({
   /** Toolbar only: the small button of a compact toolbar (Gallery, Feed); a full-size one otherwise. */
   compact?: boolean;
 }) {
-  const { t } = useTranslation();
   const { query, setQuery, clearToken, focusSearchToken } = useDatabaseSearch();
+
+  return (
+    <DatabaseToolbarSearch
+      variant={variant}
+      compact={compact}
+      query={query}
+      setQuery={setQuery}
+      clearToken={clearToken}
+      focusSearchToken={focusSearchToken}
+    />
+  );
+}
+
+/** The inline search field also works outside a Yjs database view. */
+export function DatabaseToolbarSearch({
+  variant = 'toolbar',
+  compact = false,
+  query,
+  setQuery,
+  label,
+  clearToken = 0,
+  focusSearchToken = 0,
+  debounceMs = DATABASE_SEARCH_DEBOUNCE_MS,
+  collapseOnClear = true,
+}: {
+  variant?: DatabaseSearchActionVariant;
+  compact?: boolean;
+  query: string;
+  setQuery: (query: string) => void;
+  label?: string;
+  clearToken?: number;
+  focusSearchToken?: number;
+  /** Set to zero when the caller already debounces server requests. */
+  debounceMs?: number;
+  collapseOnClear?: boolean;
+}) {
+  const { t } = useTranslation();
+  const searchLabel = label ?? t('search.label');
+  const inputRef = useRef<HTMLInputElement>(null);
   const [expanded, setExpanded] = useState(() => Boolean(query));
   const [inputValue, setInputValue] = useState(query);
   const [handledClearToken, setHandledClearToken] = useState(clearToken);
@@ -108,10 +161,11 @@ export function DatabaseSearchAction({
     returnFocusOnEscape.current = false;
   }, [expanded, focusSearchToken]);
 
-  const closeSearch = () => {
+  const clearSearch = (collapse = true) => {
     setInputValue('');
     setQuery('');
-    setExpanded(false);
+    if (collapse) setExpanded(false);
+    else inputRef.current?.focus();
   };
 
   if (!expanded) {
@@ -124,7 +178,7 @@ export function DatabaseSearchAction({
           }}
         >
           <Button
-            aria-label={t('search.label')}
+            aria-label={searchLabel}
             className={cn(widget && DASHBOARD_ICON_BUTTON_CLASS)}
             data-parity-id={widget ? 'dash-widget-tool-search' : undefined}
             data-testid='database-actions-search'
@@ -144,7 +198,7 @@ export function DatabaseSearchAction({
             />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{t('search.label')}</TooltipContent>
+        <TooltipContent>{searchLabel}</TooltipContent>
       </Tooltip>
     );
   }
@@ -164,7 +218,7 @@ export function DatabaseSearchAction({
       data-testid='database-actions-search-field'
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null) && !inputValue.trim()) {
-          closeSearch();
+          clearSearch();
         }
       }}
       onClick={(event) => event.stopPropagation()}
@@ -176,11 +230,15 @@ export function DatabaseSearchAction({
         data-parity-id={widget ? 'dash-widget-search-field__icon' : undefined}
       />
       <DatabaseSearchInput
+        inputRef={inputRef}
+        label={searchLabel}
+        debounceMs={debounceMs}
+        setQuery={setQuery}
         value={inputValue}
         onChange={setInputValue}
         onEscape={() => {
           returnFocusOnEscape.current = true;
-          closeSearch();
+          clearSearch();
         }}
       />
       {inputValue ? (
@@ -193,7 +251,7 @@ export function DatabaseSearchAction({
               : 'h-5 w-5 rounded-200'
           )}
           data-testid='database-actions-search-clear'
-          onClick={closeSearch}
+          onClick={() => clearSearch(collapseOnClear)}
           size='icon-sm'
           type='button'
           variant='ghost'

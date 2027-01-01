@@ -357,6 +357,28 @@ function handleNewBlock(editor: YjsEditor, key: string, keyPath: Record<string, 
     },
   });
 
+  // A late speaker label replaces a provisional paragraph at this index and
+  // adopts it in Yjs. Only the speaker is new, so Slate gets no child insert.
+  if (
+    slateNode.type === BlockType.AIMeetingSpeakerBlock &&
+    parent.get(YjsEditorKey.block_type) === BlockType.AIMeetingTranscriptionBlock
+  ) {
+    const children = getChildrenArray(block.get(YjsEditorKey.block_children), editor.sharedRoot);
+    const next = Path.next(path);
+    const sibling = Editor.hasPath(editor, next) && Editor.node(editor, next)[0];
+
+    if (
+      sibling &&
+      Element.isElement(sibling) &&
+      sibling.type === BlockType.Paragraph &&
+      children?.length === 1 &&
+      children.get(0) === sibling.blockId &&
+      getBlock(sibling.blockId, editor.sharedRoot)?.get(YjsEditorKey.block_parent) === key
+    ) {
+      editor.apply({ type: 'move_node', path: next, newPath: [...path, 0] });
+    }
+  }
+
   keyPath[key] = path;
   Log.debug(`💾 Cached path for block ${key}:`, keyPath[key]);
 }

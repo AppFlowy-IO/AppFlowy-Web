@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef } from 'react';
+import { createContext, type RefObject, useCallback, useContext, useEffect, useLayoutEffect, useRef } from 'react';
 
 import { Log } from '@/utils/log';
 
@@ -11,6 +11,28 @@ export function hasRowPeekOverlay(container: HTMLElement | null) {
   );
 
   return Array.from(overlays).some((overlay) => !overlay.contains(container));
+}
+
+export function useRowPeekEscape(open: boolean, contentRef: RefObject<HTMLElement>, close: () => void) {
+  const onEscapeKeyDown = useCallback(
+    (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      // Portaled editors live outside the center dialog's React event tree.
+      // Handle Escape in either shell, while allowing visible overlays to own it.
+      if (hasRowPeekOverlay(contentRef.current)) return;
+      event.preventDefault();
+      close();
+    },
+    [close, contentRef]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    document.addEventListener('keydown', onEscapeKeyDown);
+    return () => document.removeEventListener('keydown', onEscapeKeyDown);
+  }, [onEscapeKeyDown, open]);
+
+  return onEscapeKeyDown;
 }
 
 /** A row owns its editors' commit barriers, including editors rendered in portals. */

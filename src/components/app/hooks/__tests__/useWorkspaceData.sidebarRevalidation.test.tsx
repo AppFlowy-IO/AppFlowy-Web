@@ -2,7 +2,7 @@ import EventEmitter from 'events';
 
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 
 import { APP_EVENTS, ERROR_CODE } from '@/application/constants';
 import { deleteCollabDB } from '@/application/db';
@@ -2952,6 +2952,7 @@ describe('useWorkspaceData sidebar outline revalidation', () => {
 
   it.each([
     ['opens the default page from the workspace root', '00000000-0000-0000-0000-000000000001', ''],
+    ['keeps the Meetings route on a deep link', '00000000-0000-4000-8000-000000000001', '/meetings'],
     ['keeps the requested page on a deep link', '00000000-0000-4000-8000-000000000001', '/00000000-0000-0000-0000-000000000002'],
   ])('%s for IDs accepted by Cloud regardless of UUID version bits', async (_scenario, workspace, page) => {
     const defaultView = 'aac9c92a-5cee-4bea-a363-390b0492ec38';
@@ -2970,6 +2971,42 @@ describe('useWorkspaceData sidebar outline revalidation', () => {
       await waitFor(() => expect(result.current.outline?.[0]?.view_id).toBe(defaultView));
       expect(result.current.pathname).toBe(root + (page || `/${defaultView}`));
     } finally {
+      window.history.replaceState(null, '', previousPath);
+    }
+  });
+
+  it('stays on Meetings when the previous page lookup finishes late', async () => {
+    const workspace = '00000000-0000-4000-8000-000000000001';
+    const lastViewId = 'aac9c92a-5cee-4bea-a363-390b0492ec38';
+    const key = `last_view_id_${workspace}_user-id`;
+    const root = `/app/${workspace}`;
+    const meetings = `${root}/meetings`;
+    const previousPath = window.location.href;
+    const lookup = createDeferred<View>();
+
+    window.history.replaceState(null, '', root);
+    localStorage.setItem(key, lastViewId);
+    try {
+      (ViewService.getOutline as jest.Mock).mockResolvedValue({ outline: [createView(lastViewId)], folderRid: '1-1' });
+      (ViewService.get as jest.Mock).mockReturnValueOnce(lookup.promise);
+      const { result } = renderHook(() => {
+        useWorkspaceData();
+        return { pathname: useLocation().pathname, navigate: useNavigate() };
+      }, { wrapper: createWrapper(new EventEmitter(), () => workspace) });
+
+      await waitFor(() => expect(ViewService.get).toHaveBeenCalledWith(workspace, lastViewId));
+      // Mirror MemoryRouter's navigation into the URL used by the async outline loader.
+      act(() => {
+        window.history.replaceState(null, '', meetings);
+        void result.current.navigate(meetings);
+      });
+      await act(async () => {
+        lookup.resolve(createView(lastViewId));
+        await lookup.promise;
+      });
+      expect(result.current.pathname).toBe(meetings);
+    } finally {
+      localStorage.removeItem(key);
       window.history.replaceState(null, '', previousPath);
     }
   });

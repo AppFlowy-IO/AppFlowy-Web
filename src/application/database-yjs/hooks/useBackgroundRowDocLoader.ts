@@ -505,6 +505,9 @@ function cancelBackgroundRun(store: LoaderStore, runId?: number) {
   store.backgroundRun += 1;
   store.backgroundCancelled = true;
   store.backgroundQueue.clear();
+  // Database can reset its row map and release realtime bindings without
+  // unmounting the view. The next pass must reconnect rows beyond the preload too.
+  store.syncedRowDocs = {};
   store.retryRowIds = undefined;
   store.backgroundLoading = false;
   clearPendingFlush(store);
@@ -730,7 +733,6 @@ function destroyStore(store: LoaderStore) {
 
   cancelUnavailableFlush(store);
   store.cachedRowDocs = {};
-  store.syncedRowDocs = {};
   store.unavailableRowIds = new Set();
   store.rowDocChangeSubscribers.clear();
   store.sharedDocDestroyListeners.forEach((unwatch) => unwatch());

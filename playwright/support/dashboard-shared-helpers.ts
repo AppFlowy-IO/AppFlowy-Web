@@ -235,6 +235,18 @@ export async function readServerRowDoc<T>(
   return readServerCollabMap(request, access, rowId, Types.DatabaseRow, YjsEditorKey.database_row, read);
 }
 
+export function readServerDocument<T>(
+  request: APIRequestContext,
+  access: ServerDatabaseAccess,
+  documentId: string,
+  read: (document: Y.Map<unknown>) => T
+) {
+  return readServerCollabMap(request, access, documentId, Types.Document, YjsEditorKey.document, (document) => {
+    if (!document) throw new Error('Missing server document');
+    return read(document);
+  });
+}
+
 async function readServerCollabMap<T>(
   request: APIRequestContext,
   access: ServerDatabaseAccess,

@@ -45,6 +45,7 @@ jest.mock('@/application/services/js-services/http/gotrue', () => ({
 
 jest.mock('@/application/session/token', () => ({
   captureTokenSession: () => mockCaptureTokenSession(),
+  isTokenSessionCurrent: ({ generation }: { generation: number }) => generation !== 0,
   getTokenParsed: () => mockGetTokenParsed(),
   invalidToken: jest.fn(),
 }));
@@ -1307,6 +1308,90 @@ describe('http_api client (unit)', () => {
 
     expect(cachedResponse.status).toBe(200);
     expect(cachedResponse.data).toEqual(cachedData);
+  });
+
+  it('omits the event query and response from calendar request logs', async () => {
+    const { initAPIService } = await import('../core');
+    const { listCalendarEvents } = await import('../integration-api');
+
+    initAPIService(baseConfig);
+    const url = `${baseConfig.baseURL}/api/integrations/calendars/events`;
+    const debug = jest.spyOn(console, 'debug').mockImplementation(() => undefined);
+
+    try {
+      mockAxiosInstance.get.mockResolvedValueOnce({
+        config: { method: 'get' },
+        request: { responseURL: `${url}?calendar_id=private-calendar&cursor=private-cursor` },
+        data: { code: 0, data: { items: [{ id: 'private-invite' }] } },
+      });
+      await listCalendarEvents('work', 'outlook', 'private-calendar', 0, 60_000);
+      expect(debug).toHaveBeenCalledWith('[executeAPIRequest]', { method: 'GET', url, response_code: 0 });
+      expect(JSON.stringify(debug.mock.calls)).not.toContain('private-');
+    } finally {
+      debug.mockRestore();
+    }
+  });
+
+  it('replays only the matching calendar page and drops data on logout or denied access', async () => {
+    const { initAPIService, clearHttpResponseCaches } = await import('../core');
+
+    initAPIService(baseConfig);
+    const request = mockAxiosInstance.interceptors.request.use.mock.calls[1][0] as (config: any) => any;
+    const [save, replay] = mockAxiosInstance.interceptors.response.use.mock.calls[1] as any;
+    const page = (overrides: Record<string, string> = {}, userId = 'me', generation = 1) =>
+      request({
+        method: 'get',
+        url: '/api/integrations/calendars/events',
+        params: new URLSearchParams({
+          workspace_id: 'work',
+          connection_id: 'outlook',
+          calendar_id: 'team+meetings@example.org',
+          time_min: '1970-01-01T00:00:00.000Z',
+          time_max: '1970-01-01T00:01:00.000Z',
+          limit: '100',
+          ...overrides,
+        }),
+        headers: {},
+        sessionResponseCache: true,
+        authSessionWitness: { userId, generation },
+      });
+    const data = { code: 0, data: { items: [{ title: 'Call' }], next_cursor: 'next' } };
+    const etag = 'W/"calendar-page"';
+    const store = () => save({ config: page(), headers: { etag }, data });
+    const error = (status: number, tag = etag) => ({
+      isAxiosError: true,
+      config: page(),
+      response: { status, headers: { etag: tag } },
+    });
+
+    store();
+    expect(page().headers['If-None-Match']).toBe(etag);
+    expect(await replay(error(304))).toMatchObject({ status: 200, data });
+    for (const other of [
+      page({}, 'someone'),
+      page({}, 'me', 2),
+      page({}, 'me', 0),
+      page({ cursor: 'next' }),
+      page({ time_min: '1970-01-01T00:00:10.000Z' }),
+      page({ time_max: '1970-01-01T00:05:00.000Z' }),
+      page({ workspace_id: 'another' }),
+      page({ connection_id: 'icloud' }),
+      page({ calendar_id: 'team meetings@example.org' }),
+      page({ limit: '50' }),
+    ]) {
+      expect(other.headers['If-None-Match']).toBeUndefined();
+    }
+    await expect(replay(error(304, 'W/"other"'))).rejects.toBeDefined();
+    await expect(replay(error(403))).rejects.toBeDefined();
+    expect(page().headers['If-None-Match']).toBeUndefined();
+    store();
+    clearHttpResponseCaches();
+    await expect(replay(error(304))).rejects.toBeDefined();
+    for (let index = 0; index < 40; index++) {
+      save({ config: page({ cursor: 'page-' + index }), headers: { etag }, data });
+    }
+    expect(page({ cursor: 'page-0' }).headers['If-None-Match']).toBeUndefined();
+    expect(page({ cursor: 'page-39' }).headers['If-None-Match']).toBe(etag);
   });
 
   it('keeps native connection capabilities separate from cached web server info', async () => {

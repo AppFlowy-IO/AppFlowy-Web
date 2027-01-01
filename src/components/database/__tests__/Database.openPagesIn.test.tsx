@@ -8,6 +8,7 @@ import { getCachedRowDoc } from '@/application/services/js-services/cache';
 import { DatabaseViewLayout, UIVariant, YDoc, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
 import { WidgetContext, WidgetContextValue } from '@/components/database/dashboard/WidgetContext';
 import Database, { Database2Props } from '@/components/database/Database';
+import { DOCUMENT_GRID_OPTIONS } from '@/components/database/grid/useGridContext';
 
 let mockDatabaseContext: DatabaseContextState | undefined;
 let mockRowDetailContext: DatabaseContextState | undefined;
@@ -26,7 +27,7 @@ jest.mock('@/application/services/js-services/cache', () => ({
 }));
 
 jest.mock('@/components/database/DatabaseRow', () => ({
-  DatabaseRow: () => null,
+  DatabaseRow: () => <div data-testid='row-page' />,
 }));
 
 jest.mock('@/components/database/DatabaseRowModal', () => {
@@ -162,6 +163,30 @@ describe('Database record openers (open_pages_in, WP13 §3.8)', () => {
     (prefetchDatabaseBlobDiff as jest.Mock).mockImplementation(() => new Promise(() => undefined));
   });
 
+  it('uses one custom Grid viewport and side peek without changing the stored full-page choice', async () => {
+    const { onOpenRowPage } = renderDatabase({
+      openPagesIn: 'full_page',
+      embeddedGrid: {
+        options: {
+          ...DOCUMENT_GRID_OPTIONS,
+          viewport: { scroll: 'inner', height: 600, paddingStart: 0, paddingEnd: 8 },
+          rows: { openPagesIn: 'side_peek' },
+        },
+        render: (body) => body,
+      },
+    });
+
+    await openRow('r1');
+    expect(mockDatabaseContext).toMatchObject({
+      isDocumentBlock: true, embeddedHeight: 600, paddingStart: 0, paddingEnd: 8,
+    });
+    expect(screen.getByTestId('side-peek').getAttribute('data-row-id')).toBe('r1');
+    expect(onOpenRowPage).not.toHaveBeenCalled();
+    const database = mockDatabaseContext?.databaseDoc.getMap(YjsEditorKey.data_section).get(YjsEditorKey.database);
+
+    expect(database?.get(YjsDatabaseKey.views)?.get(VIEW_ID)?.get(OPEN_PAGES_IN_KEY)).toBe('full_page');
+  });
+
   it('opens a dashboard widget record in a side peek when nothing is stored', async () => {
     renderDatabase({ isDashboardWidget: true, isDocumentBlock: true });
     await openRow('r1');
@@ -211,6 +236,39 @@ describe('Database record openers (open_pages_in, WP13 §3.8)', () => {
     renderDatabase();
     await openRow('r1');
     expect(screen.getByTestId('side-peek').getAttribute('data-row-id')).toBe('r1');
+    expect(screen.queryByTestId('center-peek')).toBeNull();
+  });
+
+  it('opens only the native side peek for an external host and reports dismissal', () => {
+    const onCloseRowPeek = jest.fn();
+
+    renderDatabase({
+      rowId: 'r1',
+      onCloseRowPeek,
+      shareResources: false,
+      layout: DatabaseViewLayout.Chart,
+      openPagesIn: 'full_page',
+    });
+
+    expect(screen.getByTestId('side-peek').getAttribute('data-row-id')).toBe('r1');
+    expect(screen.queryByTestId('row-page')).toBeNull();
+    expect(mockDatabaseContext).toBeUndefined();
+    expect(mockRowDetailContext?.isDatabaseRowPage).toBe(false);
+    expect(prefetchDatabaseBlobDiff).toHaveBeenCalledWith('workspace', 'database', expect.objectContaining({ forceFullSync: false }));
+    expect(onCloseRowPeek).not.toHaveBeenCalled();
+
+    act(() => mockRowDetailContext?.closeRowDetailModal?.());
+    expect(onCloseRowPeek).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('side-peek')).toBeNull();
+    expect(screen.queryByTestId('row-page')).toBeNull();
+    expect(mockDatabaseContext).toBeUndefined();
+  });
+
+  it('still opens a row page when the host supplies only rowId', () => {
+    renderDatabase({ rowId: 'r1' });
+
+    expect(screen.getByTestId('row-page')).toBeTruthy();
+    expect(screen.queryByTestId('side-peek')).toBeNull();
     expect(screen.queryByTestId('center-peek')).toBeNull();
   });
 

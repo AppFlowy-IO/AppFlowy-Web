@@ -1,3 +1,4 @@
+import { Writer } from 'protobufjs/light';
 import * as Y from 'yjs';
 
 import { YjsEditorKey } from '@/application/types';
@@ -5,6 +6,64 @@ import { YjsEditorKey } from '@/application/types';
 import { decodeTemplateDocumentSnapshot, encodeTemplateDocumentSnapshot } from '../document';
 
 import fixture from './fixtures/row_template_interop.json';
+
+// Cloud's Prost encoder writes only a map key for an empty Children message.
+// Encoding through protobufjs would write a zero-length value instead.
+function cloudMeetingSnapshot(omitMeetingOrder = false) {
+  const page = Writer.create().uint32(10).string('page');
+  const meta = Writer.create();
+
+  for (const [id, type, parent, children] of [
+    ['page', 'page', '', ['meeting']],
+    ['meeting', 'ai_meeting', 'page', omitMeetingOrder ? [] : ['summary', 'notes']],
+    ['summary', 'ai_meeting_summary', 'meeting', []],
+    ['notes', 'ai_meeting_notes', 'meeting', []],
+  ] as const) {
+    // DocumentDataPB.blocks[id] and the corresponding MetaPB.children_map[id].
+    const block = page.uint32(18).fork().uint32(10).string(id).uint32(18).fork();
+
+    block.uint32(10).string(id).uint32(18).string(type).uint32(34).string(parent).uint32(42).string(id);
+    block.ldelim().ldelim();
+    meta.uint32(10).fork().uint32(10).string(id);
+    if (children.length) {
+      meta.uint32(18).fork();
+      for (const child of children) meta.uint32(10).string(child);
+      meta.ldelim();
+    }
+
+    meta.ldelim();
+  }
+
+  return Array.from(page.uint32(26).bytes(meta.finish()).finish());
+}
+
+describe('Cloud meeting snapshots', () => {
+  it('materializes key-only leaf orders as empty Y.Arrays and preserves parent order', () => {
+    const snapshot = decodeTemplateDocumentSnapshot(cloudMeetingSnapshot())!;
+    const doc = new Y.Doc();
+
+    try {
+      Y.applyUpdate(doc, Buffer.from(snapshot.encodedState, 'base64'));
+      const document = doc.getMap('data').get('document') as Y.Map<unknown>;
+      const meta = document.get('meta') as Y.Map<Y.Map<Y.Array<string>>>;
+      const orders = meta.get('children_map')!;
+
+      expect(snapshot.isDocumentEmpty).toBe(false);
+      expect(orders.get('page')?.toArray()).toEqual(['meeting']);
+      expect(orders.get('meeting')?.toArray()).toEqual(['summary', 'notes']);
+      expect(orders.get('summary')?.toArray()).toEqual([]);
+      expect(orders.get('notes')?.toArray()).toEqual([]);
+    } finally {
+      doc.destroy();
+    }
+  });
+
+  it('rejects a key-only parent order when child blocks point at it', () => {
+    expect(() => decodeTemplateDocumentSnapshot(cloudMeetingSnapshot(true))).toThrow(
+      'Invalid template document snapshot'
+    );
+  });
+});
 
 describe('Desktop document snapshots', () => {
   it('decodes real Rust protobuf bytes into a Yjs document with text, attributes, and child order', () => {

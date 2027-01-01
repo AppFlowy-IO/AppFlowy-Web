@@ -1,17 +1,18 @@
 import DOMPurify from 'dompurify';
 import React, { useEffect, useMemo } from 'react';
 
-import { ViewIcon, ViewIconType, ViewLayout } from '@/application/types';
+import { type ViewExtra, ViewIcon, ViewIconType, ViewLayout } from '@/application/types';
 import { ReactComponent as ChatSvg } from '@/assets/icons/ai_chat.svg';
 import { ReactComponent as BoardSvg } from '@/assets/icons/board.svg';
 import { ReactComponent as CalendarSvg } from '@/assets/icons/calendar.svg';
 import { ReactComponent as ChartSvg } from '@/assets/icons/chart.svg';
 import { ReactComponent as DashboardSvg } from '@/assets/icons/dashboard.svg';
+import { ReactComponent as DatabaseSvg } from '@/assets/icons/database.svg';
 import { ReactComponent as FeedSvg } from '@/assets/icons/feed.svg';
 import { ReactComponent as GallerySvg } from '@/assets/icons/gallery.svg';
 import { ReactComponent as GridSvg } from '@/assets/icons/grid.svg';
 import { ReactComponent as ListSvg } from '@/assets/icons/list.svg';
-import FormSvg from './FormViewIcon';
+import { ReactComponent as MeetingNoteSvg } from '@/assets/icons/meeting_note.svg';
 import { ReactComponent as DocumentSvg } from '@/assets/icons/page.svg';
 import { ReactComponent as TimelineSvg } from '@/assets/icons/timeline.svg';
 import { cn } from '@/lib/utils';
@@ -19,16 +20,31 @@ import { getImageUrl, revokeBlobUrl } from '@/utils/authenticated-image';
 import { renderColor } from '@/utils/color';
 import { getIcon, isFlagEmoji } from '@/utils/emoji';
 
+import FormSvg from './FormViewIcon';
+
+interface IconView {
+  extra?: Partial<ViewExtra> | null;
+  icon?: ViewIcon | null;
+  layout: ViewLayout;
+}
+
+function isMeetingContainer(view: IconView) {
+  return view.extra?.is_database_container === true && view.extra.database_kind === 'meeting';
+}
+
+// Linked Grids retain the generic database glyph in source pickers.
+export function DatabaseSourceIcon({ view, className }: { view?: IconView; className?: string }) {
+  if (view && isMeetingContainer(view)) return <PageIcon view={view} className={className} />;
+  return <DatabaseSvg aria-hidden='true' className={className} />;
+}
+
 function PageIcon({
   view,
   className,
   hideLayoutFallback = false,
   iconSize,
 }: {
-  view: {
-    icon?: ViewIcon | null;
-    layout: ViewLayout;
-  };
+  view: IconView;
   className?: string;
   hideLayoutFallback?: boolean;
   iconSize?: number;
@@ -156,6 +172,10 @@ function PageIcon({
   }
 
   if (hideLayoutFallback) return null;
+
+  if (isMeetingContainer(view)) {
+    return <MeetingNoteSvg data-testid='meeting-note-database-icon' className={className} />;
+  }
 
   switch (view.layout) {
     case ViewLayout.AIChat:

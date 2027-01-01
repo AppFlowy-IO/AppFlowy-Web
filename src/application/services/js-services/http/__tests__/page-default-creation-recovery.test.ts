@@ -1,8 +1,9 @@
 import {
   assertAtomicCreationAvailable, atomicRead, AtomicCreationOwner, AtomicCreationPendingError,
   AtomicCreationRecord, captureAtomicCreationOwner, findPendingAtomicCreation, recoverAtomicCreation,
-  runAtomicCreation,
+  listPendingAtomicCreations, runAtomicCreation,
 } from '@/application/atomic-creation';
+import { linkMeetingDatabase } from '@/application/integrations/meeting-aggregate';
 import { ViewLayout } from '@/application/types';
 
 import { verifyCreatedPage } from '../created-page-hydration';
@@ -10,11 +11,12 @@ import { createDefaultPage } from '../page-default-creation';
 
 jest.mock('@/application/atomic-creation', () => ({
   assertAtomicCreationAvailable: jest.fn(), atomicRead: jest.fn(), captureAtomicCreationOwner: jest.fn(),
-  findPendingAtomicCreation: jest.fn(), recoverAtomicCreation: jest.fn(), runAtomicCreation: jest.fn(),
+  findPendingAtomicCreation: jest.fn(), recoverAtomicCreation: jest.fn(), runAtomicCreation: jest.fn(), listPendingAtomicCreations: jest.fn(),
   parseAtomicCreationRequest: (record: { requestJson: string }) => JSON.parse(record.requestJson),
   AtomicCreationPendingError: class extends Error {},
 }));
 jest.mock('../created-page-hydration', () => ({ verifyCreatedPage: jest.fn() }));
+jest.mock('@/application/integrations/meeting-aggregate', () => ({ linkMeetingDatabase: jest.fn() }));
 
 const owner: AtomicCreationOwner = { workspaceId: 'workspace', userId: 'user', serverUrl: 'server', assertCurrent: jest.fn() };
 const request = { schema_version: 'v1', request_id: 'original-request', view_id: 'stable-page',
@@ -55,6 +57,33 @@ it('keeps the command pending when a supplied initial Document ID belongs to ano
     layout: ViewLayout.Document, view_id: 'stable-page',
   })).rejects.toBeInstanceOf(AtomicCreationPendingError);
   expect(recoverAtomicCreation).not.toHaveBeenCalled();
+  expect(runAtomicCreation).not.toHaveBeenCalled();
+  expect(atomicRead).not.toHaveBeenCalled();
+});
+
+it('retries an interrupted meeting link with the same tab, leaving other creations alone', async () => {
+  const saved = { ...request, container_id: 'container', extra: { database_kind: 'meeting' },
+    database: { database_id: 'database', view_id: 'tab' } };
+  const pending = { ...record, kind: 'database' as const, state: 'committed' as const,
+    logicalTarget: 'tab', requestJson: JSON.stringify(saved) };
+
+  jest.mocked(listPendingAtomicCreations).mockResolvedValue([
+    record,
+    { ...pending, requestJson: JSON.stringify({ ...saved, extra: {} }) },
+    { ...pending, requestJson: JSON.stringify({ ...saved, parent_view_id: 'other' }) },
+    pending,
+  ]);
+  jest.mocked(verifyCreatedPage).mockResolvedValue({ view_id: 'tab', database_id: 'database' });
+  jest.mocked(linkMeetingDatabase).mockRejectedValueOnce(new Error('link unavailable'));
+  const retry = () => createDefaultPage('workspace', 'stable-space', {
+    layout: ViewLayout.Grid, database_kind: 'meeting', name: 'Original name',
+  });
+
+  await expect(retry()).rejects.toThrow('link unavailable');
+  await expect(retry()).resolves.toMatchObject({ view_id: 'tab', database_id: 'database' });
+  expect(jest.mocked(recoverAtomicCreation).mock.calls[0][0].record).toBe(pending);
+  expect(linkMeetingDatabase).toHaveBeenCalledTimes(2);
+  expect(linkMeetingDatabase).toHaveBeenCalledWith('workspace', 'database', 'tab');
   expect(runAtomicCreation).not.toHaveBeenCalled();
   expect(atomicRead).not.toHaveBeenCalled();
 });

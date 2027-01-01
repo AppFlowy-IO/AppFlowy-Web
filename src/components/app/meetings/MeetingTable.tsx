@@ -1,0 +1,443 @@
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import type { MeetingDestination } from '@/application/integrations/meeting-settings';
+import { ReactComponent as NotesIcon } from '@/assets/icons/ai_meeting.svg';
+import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
+import { ReactComponent as DragIcon } from '@/assets/icons/drag.svg';
+import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
+import { notify } from '@/components/_shared/notify';
+import { DatabaseSourceIcon } from '@/components/_shared/view-icon/PageIcon';
+import { MeetingDestinationOptions } from '@/components/app/settings/MeetingDestinationPicker';
+import { useElementSize } from '@/components/database/chart/hooks/useElementSize';
+import { PersonCellLabel } from '@/components/database/components/cell/person/PersonCellLabel';
+import { RowPeekButton } from '@/components/database/components/database-row/RowPeekButton';
+import { ColumnResizeHandle } from '@/components/database/components/grid/ColumnResizeHandle';
+import { GridRowMenuContent } from '@/components/database/components/grid/controls/GridRowMenuContent';
+import { GridGroupHeading } from '@/components/database/components/grid/grid-group/GridGroupHeading';
+import { GridCellFrame, GridHeaderFrame, GridRowFrame } from '@/components/database/components/grid/GridFrames';
+import { rowFocus, TemplateLabel } from '@/components/database/components/template/TemplateChoices';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipGroupProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { useAppLocale } from '@/i18n/useAppLocale';
+
+import { meetingGridOptions } from './meeting-grid-options';
+import { columnWidth, visibleFields, type Field, type MeetingGroup } from './meeting-query';
+import { meetingTimeFormatter } from './meeting-time';
+import { MeetingFieldIcon, useFieldLabel } from './MeetingField';
+import { focus, MeetingLabel } from './MeetingSection';
+
+import type { MeetingRecord, MeetingSource } from './meeting-source-rows';
+import type { ViewProps } from './MeetingViewControls';
+
+interface Props extends ViewProps {
+  groups: MeetingGroup[];
+  sources: MeetingSource[];
+  searching: boolean;
+  peek: (row: MeetingRecord) => Promise<void>;
+  trash: (row: MeetingRecord) => Promise<void>;
+  openDatabase: (id: string) => void;
+  onCreateDatabase?: () => void;
+}
+
+const pageSize = 100;
+const cellAction = `min-w-0 shrink justify-start gap-1.5 p-0 text-left focus-visible:bg-fill-content-hover ${rowFocus}`;
+
+function Location({
+  row,
+  display,
+  sources,
+  openDatabase,
+  onCreate,
+}: {
+  row: MeetingRecord;
+  display?: MeetingSource['display'];
+  sources: Record<string, string>;
+  openDatabase: (id: string) => void;
+  onCreate?: () => void;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const current: MeetingDestination = {
+    kind: 'database',
+    name: row.filedIn,
+    id: row.viewId,
+    databaseId: row.databaseId,
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant='ghost'
+          type='button'
+          className={`${cellAction} w-full text-text-secondary`}
+          data-testid={`meeting-filed-in-${row.rowId}`}
+        >
+          <DatabaseSourceIcon view={display} className='h-4 w-4 shrink-0 text-text-secondary' />
+          <TemplateLabel>{row.filedIn || t('meetings.unavailableSource')}</TemplateLabel>
+        </Button>
+      </PopoverTrigger>
+      {open && (
+        <PopoverContent align='end' collisionPadding={8} className='w-80 max-w-full p-2 text-text-primary'>
+          <p className='mb-2 px-1 font-medium'>{t('meetings.openDatabase')}</p>
+          <MeetingDestinationOptions
+            value={current}
+            sources={sources}
+            purpose='open'
+            onChange={(value) => {
+              if (value?.kind !== 'database') return;
+              setOpen(false);
+              openDatabase(value.id);
+            }}
+          />
+          {onCreate && (
+            <Button
+              variant='ghost'
+              className={`${rowFocus} mt-2 w-full justify-start`}
+              onClick={() => {
+                setOpen(false);
+                onCreate();
+              }}
+            >
+              <PlusIcon className='h-5 w-5 text-text-secondary' aria-hidden='true' />
+              {t('settings.meetingNotes.createDatabase')}
+            </Button>
+          )}
+        </PopoverContent>
+      )}
+    </Popover>
+  );
+}
+
+function RowMenuButton({ row, onDelete }: { row: MeetingRecord; onDelete: () => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <Tooltip disableHoverableContent>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger
+            asChild
+            onPointerDownCapture={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              if (e.button === 0 && !e.ctrlKey) setOpen((o) => !o);
+            }}
+          >
+            <Button
+              size='icon-sm'
+              variant='ghost'
+              aria-label={t('tooltip.openMenu')}
+              className={`${rowFocus} text-text-secondary opacity-0 group-focus-within/meeting-row:opacity-100 group-hover/meeting-row:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100`}
+              data-testid={`meeting-row-more-${row.rowId}`}
+            >
+              <DragIcon aria-hidden='true' className='h-5 w-5' />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        {!open && <TooltipContent>{t('tooltip.openMenu')}</TooltipContent>}
+      </Tooltip>
+      {open && (
+        <GridRowMenuContent
+          menu={rowOptions.menu}
+          onClose={() => setOpen(false)}
+          actions={[
+            {
+              action: 'delete',
+              label: t('meetings.moveToTrash'),
+              icon: DeleteIcon,
+              testId: `meeting-row-trash-${row.rowId}`,
+              onSelect: onDelete,
+            },
+          ]}
+        />
+      )}
+    </DropdownMenu>
+  );
+}
+
+function Attendees({ names, width }: { names: string[]; width: number }) {
+  if (!names.length) return null;
+  const visible = names.slice(0, Math.max(1, Math.floor((width - 16) / 100)));
+  const remaining = names.length - visible.length;
+
+  return (
+    <div className='flex min-w-0 items-center gap-1.5 text-text-primary' title={names.join(', ')}>
+      <span className='sr-only'>{names.join(', ')}</span>
+      {visible.map((name, index) => (
+        <span key={index} aria-hidden='true' className='flex min-w-0 items-center gap-1.5'>
+          <PersonCellLabel displayName={name} avatarSize='sm' />
+        </span>
+      ))}
+      {remaining > 0 && (
+        <span aria-hidden='true' className='shrink-0 text-text-secondary'>
+          +{remaining}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const rowStyle = { gridTemplateColumns: 'var(--meeting-columns)' };
+const { viewport, rows: rowOptions } = meetingGridOptions;
+const weight = (key: Field) => (key === 'title' ? 5 : 3);
+
+export function MeetingTable({ groups, sources, searching, snapshot, update, peek, trash, openDatabase, onCreateDatabase }: Props) {
+  const { t } = useTranslation();
+  const label = useFieldLabel();
+  const locale = useAppLocale();
+  const date = useMemo(() => meetingTimeFormatter(locale), [locale]);
+  const [now, setNow] = useState(Date.now);
+  const [deleting, setDeleting] = useState<MeetingRecord>();
+  const [limit, setLimit] = useState(pageSize);
+  const [collapsed, setCollapsed] = useState(() => new Set<string>());
+  const resizeFrame = useRef<number>();
+  const [container, { width }] = useElementSize();
+  const displays = new Map(sources.map((source) => [source.databaseId, source.display]));
+  const columns = visibleFields(snapshot.settings.columns);
+  const unit = (width - viewport.paddingStart) / columns.reduce((sum, key) => sum + weight(key), 0);
+  const widths = columns.map((key) =>
+    columnWidth(key, snapshot.widths[key] ?? (width ? Math.floor(unit * weight(key)) : undefined))
+  );
+  const tracks = [
+    viewport.paddingStart + 'px',
+    ...columns.map((key, i) => `var(--meeting-resize-${key}, ${widths[i]}px)`),
+  ];
+  const attendeeWidth = widths[columns.indexOf('attendees')];
+  const open = (row: MeetingRecord) => void peek(row).catch(() => notify.error(t('meetings.actionError')));
+  const folded = (id: string) => !searching && collapsed.has(id);
+  let remaining = limit;
+  const count = groups.reduce((total, group) => total + (folded(group.id) ? 0 : group.rows.length), 0);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // All groups inherit the same preview. The handle clears it on commit,
+  // cancellation and unmount, without rerendering cells on pointer movement.
+  function previewWidth(key: Field, next: number | null) {
+    const property = `--meeting-resize-${key}`;
+
+    if (resizeFrame.current !== undefined) cancelAnimationFrame(resizeFrame.current);
+    if (next === null) {
+      resizeFrame.current = undefined;
+      container.current?.style.removeProperty(property);
+      return;
+    }
+
+    resizeFrame.current = requestAnimationFrame(() => {
+      resizeFrame.current = undefined;
+      container.current?.style.setProperty(property, columnWidth(key, next) + 'px');
+    });
+  }
+
+  function cell(row: MeetingRecord, key: Field) {
+    const value = row[key];
+
+    switch (key) {
+      case 'title':
+        return (
+          <>
+            <Button
+              variant='ghost'
+              type='button'
+              className={`${cellAction} flex-1 font-medium text-text-primary`}
+              onClick={() => open(row)}
+            >
+              <NotesIcon aria-hidden='true' className='h-4 w-4 shrink-0 text-text-secondary' />
+              <TemplateLabel>{row.title || t('menuAppHeader.defaultNewPageName')}</TemplateLabel>
+            </Button>
+            <div className='hidden shrink-0 group-focus-within/meeting-row:flex group-hover/meeting-row:flex [@media(hover:none)]:flex'>
+              <RowPeekButton side={rowOptions.openPagesIn === 'side_peek'} onOpen={() => open(row)} />
+            </div>
+          </>
+        );
+      case 'filedIn':
+        return (
+          <Location
+            row={row}
+            display={displays.get(row.databaseId)}
+            sources={snapshot.sources}
+            openDatabase={openDatabase}
+            onCreate={onCreateDatabase}
+          />
+        );
+      case 'attendees':
+        return <Attendees names={row.attendees} width={attendeeWidth} />;
+      default:
+        return typeof value === 'number' ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <time className={`truncate ${rowFocus}`} tabIndex={0} dateTime={new Date(value).toISOString()}>
+                {date.label(value, now, t('time.justNow'))}
+              </time>
+            </TooltipTrigger>
+            <TooltipContent sideOffset={4}>{date.exact(value)}</TooltipContent>
+          </Tooltip>
+        ) : (
+          <span className='truncate'>{row[key]}</span>
+        );
+    }
+  }
+
+  return (
+    <>
+      <div
+        ref={container}
+        className='appflowy-scroller max-h-[max(180px,72vh)] overflow-auto'
+        data-testid='meeting-aggregate-table'
+      >
+        <TooltipGroupProvider delayDuration={500}>
+          <div
+            className='text-sm text-text-secondary'
+            style={
+              {
+                '--meeting-columns': tracks.join(' '),
+                minWidth: count > 0 ? `calc(${tracks.join(' + ')})` : undefined,
+              } as CSSProperties
+            }
+          >
+            {groups.map(({ id, label: groupLabel, rows }) => {
+              // An insert can fill the page just before a collapsed group.
+              // Keep its heading reachable when there is no Show more button.
+              const atLimit = remaining === 0;
+
+              if (atLimit && count > limit) return null;
+              const collapsedGroup = folded(id);
+              const visible = collapsedGroup ? [] : rows.slice(0, remaining);
+
+              remaining -= visible.length;
+              return (
+                <div key={id}>
+                  {groupLabel && (
+                    <div
+                      className='sticky left-0'
+                      style={{ width: width || undefined, paddingInlineStart: viewport.groupPaddingStart }}
+                    >
+                      <GridGroupHeading
+                        groupId={id}
+                        collapsed={collapsedGroup}
+                        label={<span className='truncate font-medium'>{groupLabel}</span>}
+                        toggleLabel={`${groupLabel} ${rows.length}`}
+                        count={rows.length}
+                        onToggle={
+                          searching
+                            ? undefined
+                            : () => {
+                                if (atLimit) setLimit((value) => value + pageSize);
+                                setCollapsed((previous) => {
+                                  const next = new Set(previous);
+
+                                  if (next.has(id)) next.delete(id);
+                                  else next.add(id);
+                                  return next;
+                                });
+                              }
+                        }
+                      />
+                    </div>
+                  )}
+                  {!collapsedGroup && (
+                    <div role='table' aria-label={groupLabel || t('meetings.recent')}>
+                      <GridRowFrame role='row' className='grid' style={rowStyle}>
+                        <div aria-hidden='true' />
+                        {columns.map((key, i) => (
+                          <GridHeaderFrame
+                            role='columnheader'
+                            key={key}
+                            className='h-9 min-w-0 gap-1.5 border-b border-border-primary font-medium hover:bg-transparent'
+                          >
+                            <MeetingFieldIcon field={key} />
+                            <MeetingLabel title={label(key)} />
+                            <ColumnResizeHandle
+                              fieldId={key}
+                              width={widths[i]}
+                              minWidth={columnWidth(key, 0)}
+                              label={label(key)}
+                              data-testid={`meetings-resize-${key}`}
+                              onResize={(_, width) => previewWidth(key, width)}
+                              onCommit={(_, width) => update({ widths: { [key]: columnWidth(key, width) } })}
+                            />
+                          </GridHeaderFrame>
+                        ))}
+                      </GridRowFrame>
+                      {visible.map((row) => (
+                        <GridRowFrame
+                          key={row.rowId}
+                          role='row'
+                          style={rowStyle}
+                          data-testid={`meeting-row-${row.rowId}`}
+                          className='group/meeting-row grid items-center'
+                        >
+                          <div className='flex justify-center'>
+                            {row.canTrash && <RowMenuButton row={row} onDelete={() => setDeleting(row)} />}
+                          </div>
+                          {columns.map((key) => (
+                            <GridCellFrame
+                              role='cell'
+                              key={key}
+                              className='h-9 min-w-0 items-center border-b border-border-primary py-1'
+                            >
+                              {cell(row, key)}
+                            </GridCellFrame>
+                          ))}
+                        </GridRowFrame>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </TooltipGroupProvider>
+      </div>
+      {count > limit && (
+        <Button className={focus} variant='ghost' onClick={() => setLimit((value) => value + pageSize)}>
+          {t('dashboard.picker.showMore', { count: count - limit })}
+        </Button>
+      )}
+      <AlertDialog
+        open={!!deleting}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(undefined);
+        }}
+      >
+        <AlertDialogContent showCloseButton closeLabel={t('button.close')}>
+          <AlertDialogHeader>
+            <AlertDialogTitle className='pr-8'>{t('meetings.moveToTrash')}</AlertDialogTitle>
+            <AlertDialogDescription className='break-words'>
+              {t('meetings.moveToTrashPrompt')} {deleting?.title}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className={focus}>{t('button.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              className={buttonVariants({ variant: 'destructive', className: focus })}
+              data-testid='delete-row-confirm-button'
+              onClick={() => {
+                if (deleting) void trash(deleting).catch(() => notify.error(t('meetings.trashError')));
+              }}
+            >
+              {t('meetings.moveToTrash')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}

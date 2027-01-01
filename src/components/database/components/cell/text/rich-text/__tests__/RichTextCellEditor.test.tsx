@@ -545,6 +545,30 @@ describe('RichTextCellEditor', () => {
       expect(editable.textContent).toBe('Changed remotely');
     });
 
+    it.each([false, true])('scrolls only the opening cursor after grid measurement (replaced: %s)', async (replaced) => {
+      const frames: FrameRequestCallback[] = [];
+      const request = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback));
+      const range = jest.spyOn(ReactEditor, 'toDOMRange');
+      const paint = () => frames.splice(0).forEach((callback) => callback(performance.now()));
+
+      try {
+        const { editor, rerenderWith } = await renderEditor();
+
+        paint();
+        if (replaced) {
+          rerenderWith({ value: 'Changed remotely' });
+          await flush();
+        }
+
+        range.mockClear();
+        paint();
+        expect(range.mock.calls.filter(([target]) => target === editor)).toHaveLength(replaced ? 0 : 1);
+      } finally {
+        request.mockRestore();
+        range.mockRestore();
+      }
+    });
+
     it('saves the draft when the window loses focus, without leaving the cell', async () => {
       const { editor, onExit } = await renderEditor();
 

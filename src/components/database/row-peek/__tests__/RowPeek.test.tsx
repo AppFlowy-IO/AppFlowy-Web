@@ -8,6 +8,7 @@ import { DashboardWidgetContext, WIDGET_VIEW_ID } from '@/components/database/__
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
 import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { useRowPeekNavigationGuard } from '@/components/database/row-peek/RowPeekNavigation';
+import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
 
 const databaseViewIds = { databasePageId: 'database', activeViewId: 'view' };
 let mockViewIds = databaseViewIds;
@@ -120,6 +121,24 @@ beforeEach(() => {
 afterEach(() => {
   mockViewDoc.destroy();
   jest.restoreAllMocks();
+});
+
+it('keeps a detached side peek dismissible while loading and when the lookup fails', async () => {
+  const onClose = jest.fn();
+  const pending = (failed: boolean) => (
+    <RowPeekLayout leftOffset={240}>
+      <RowPeekPending onClose={onClose} failed={failed} />
+    </RowPeekLayout>
+  );
+  const { rerender } = render(pending(false));
+
+  expect((await screen.findByRole('status')).textContent).toBe('loading');
+  expect(screen.getByRole('button', { name: 'button.close' })).toBeTruthy();
+  rerender(pending(true));
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toBe('chat.openPagePreviewFailedToast');
+  fireEvent.click(screen.getByRole('button', { name: 'button.close' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
 });
 
 it('opens beside an interactive page by default and closes with Escape', async () => {

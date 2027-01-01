@@ -24,6 +24,8 @@ declare module 'axios' {
     /** A new login's verification uses its own credential, independently of the current account. */
     skipSessionAuth?: boolean;
     skipResponseCache?: boolean;
+    /** Keep sensitive pages in a bounded cache for the captured login only. */
+    sessionResponseCache?: boolean;
     /** Streaming reads can incur work even when their response is interrupted. Never replay them. */
     skipTransportRetry?: boolean;
   }
@@ -31,10 +33,9 @@ declare module 'axios' {
 
 let axiosInstance: AxiosInstance | null = null;
 
-// References to the ETag/response stores created inside initAPIService, so the
-// session layer can clear them on logout/session invalidation.
-let activeEtagStore: Map<string, string> | null = null;
-let activeResponseStore: Map<string, unknown> | null = null;
+type CachedResponse = { etag: string; data: unknown };
+const sessionPageLimit = 32;
+let clearResponseStores: (() => void) | undefined;
 
 function requestUrlForLog(url: string | undefined): string | undefined {
   return url?.split(/[?#]/, 1)[0]
@@ -42,25 +43,24 @@ function requestUrlForLog(url: string | undefined): string | undefined {
     .replace(/\/public-form\/[^/]+/g, '/public-form/[redacted]');
 }
 
-/**
- * Clear the ETag/304 response caches. Must be called when the session becomes
- * invalid (logout, token expiry): the cache key is the request URL without any
- * user identity, so stale entries could otherwise be replayed to a different
- * user logging in later in the same tab.
- */
+/** Drop both validators and response bodies when the session ends. */
 export function clearHttpResponseCaches() {
-  activeEtagStore?.clear();
-  activeResponseStore?.clear();
+  clearResponseStores?.();
 }
 
 export function getAxiosInstance() {
   return axiosInstance;
 }
 
-type EtagCacheConfig = Pick<InternalAxiosRequestConfig, 'data' | 'headers' | 'method' | 'params' | 'url' | 'skipResponseCache'>;
+type EtagCacheConfig = Pick<
+  InternalAxiosRequestConfig,
+  'headers' | 'method' | 'params' | 'url' | 'skipResponseCache' | 'sessionResponseCache' | 'authSessionWitness'
+>;
 
 function stableSerialize(value: unknown): string {
   if (value === undefined || value === null) return '';
+  // URLSearchParams has no enumerable keys. Keep the actual wire query in the cache key.
+  if (value instanceof URLSearchParams) return value.toString();
 
   const parsed = typeof value === 'string' ? tryParseJson(value) : value;
 
@@ -105,7 +105,15 @@ function getEtagCacheKey(config: EtagCacheConfig): string | undefined {
 
   if (method === 'get') {
     const params = stableSerialize(config.params);
-    const key = params ? `GET ${url}?${params}` : `GET ${url}`;
+    let key = params ? `GET ${url}?${params}` : `GET ${url}`;
+
+    if (config.sessionResponseCache) {
+      const session = config.authSessionWitness;
+
+      if (!session?.userId || !isTokenSessionCurrent(session)) return undefined;
+      key = JSON.stringify([session.userId, session.generation, key]);
+    }
+
     // Server info has different bodies for web and native clients. Connections
     // reads the native provider list without replacing the web capability cache.
     const platform =
@@ -604,28 +612,16 @@ export function initAPIService(config: AFCloudConfig) {
 
   axiosInstance.interceptors.response.use((response) => response, handleUnauthorized);
 
-  // ---------------------------------------------------------------------------
-  // ETag / 304 Not Modified caching
-  //
-  // Stores ETags from server responses keyed by request identity. On subsequent
-  // cacheable requests, sends If-None-Match so the server can return 304 (empty body)
-  // when the data hasn't changed. The browser's HTTP cache handles body storage — on
-  // 304, axios receives the cached body transparently.
-  //
-  // For programmatic requests (axios.get), the browser doesn't always use its HTTP
-  // cache, so we also keep a lightweight JS response cache as fallback. Query params
-  // are part of the key so GET endpoints with different targets cannot collide.
-  //
-  // The cache key does NOT include the user identity, so these stores must be
-  // cleared when the session ends (see clearHttpResponseCaches) — otherwise a
-  // later login as a different user in the same tab could be served the
-  // previous user's cached bodies via 304 replay.
-  // ---------------------------------------------------------------------------
-  const etagStore = new Map<string, string>();
-  const responseStore = new Map<string, unknown>();
+  // Keep each validator with its body. Search terms and opaque cursors can
+  // produce many unique URLs, so bound the private cache independently.
+  const responseStore = new Map<string, CachedResponse>();
+  const sessionStore = new Map<string, CachedResponse>();
+  const storeFor = (config: EtagCacheConfig) => (config.sessionResponseCache ? sessionStore : responseStore);
 
-  activeEtagStore = etagStore;
-  activeResponseStore = responseStore;
+  clearResponseStores = () => {
+    responseStore.clear();
+    sessionStore.clear();
+  };
 
   // Request: attach stored ETag as If-None-Match
   axiosInstance.interceptors.request.use((config) => {
@@ -633,7 +629,7 @@ export function initAPIService(config: AFCloudConfig) {
     const cacheKey = getEtagCacheKey(config);
 
     if (cacheKey) {
-      const etag = etagStore.get(cacheKey);
+      const etag = storeFor(config).get(cacheKey)?.etag;
 
       if (etag) setIfNoneMatchHeader(config, etag);
     }
@@ -647,25 +643,40 @@ export function initAPIService(config: AFCloudConfig) {
       const etag = response.headers?.['etag'];
       const cacheKey = getEtagCacheKey(response.config);
 
-      if (etag && cacheKey) {
-        etagStore.set(cacheKey, etag);
-        responseStore.set(cacheKey, response.data);
+      if (cacheKey) {
+        const store = storeFor(response.config);
+
+        if (response.config.sessionResponseCache) store.delete(cacheKey);
+        const cacheControl = String(response.headers?.['cache-control'] ?? '').toLowerCase();
+
+        if (typeof etag === 'string' && etag && !cacheControl.includes('no-store')) {
+          store.set(cacheKey, { etag, data: response.data });
+          if (sessionStore.size > sessionPageLimit) {
+            const oldest = sessionStore.keys().next().value;
+
+            if (oldest !== undefined) sessionStore.delete(oldest);
+          }
+        }
       }
 
       return response;
     },
     (error) => {
-      if (axios.isAxiosError(error) && error.response?.status === 304) {
-        const cacheKey = error.config ? getEtagCacheKey(error.config) : undefined;
-        const cached = cacheKey ? responseStore.get(cacheKey) : undefined;
+      if (axios.isAxiosError(error) && error.config) {
+        const key = getEtagCacheKey(error.config);
+        const store = storeFor(error.config);
+        const status = error.response?.status;
 
-        if (cached) {
-          // Return the cached response as if it were a 200
-          return {
-            ...error.response,
-            status: 200,
-            data: cached,
-          };
+        if (key && status === 304) {
+          const cached = store.get(key);
+          const etag = error.response?.headers?.etag;
+
+          // A late 304 must never replay a newer entry with a different validator.
+          if (cached && (cached.etag === etag || (!etag && !error.config.sessionResponseCache))) {
+            return { ...error.response, status: 200, data: cached.data };
+          }
+        } else if (key && error.config.sessionResponseCache && (status === 401 || status === 403 || status === 404)) {
+          store.delete(key);
         }
       }
 

@@ -1,7 +1,7 @@
 import { defaultRangeExtractor, measureElement, type Range, useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { PADDING_END, useDatabaseContext } from '@/application/database-yjs';
+import { PADDING_END } from '@/application/database-yjs';
 import { RenderColumn } from '@/components/database/components/grid/grid-column';
 import { GridColumnType } from '@/components/database/components/grid/grid-column/useRenderFields';
 import { getRenderRowKey, RenderRow, RenderRowType } from '@/components/database/components/grid/grid-row';
@@ -38,12 +38,13 @@ function getUnsavedCell(grid: HTMLElement | null, composing: Node | null) {
 }
 
 export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[]; data: RenderRow[] }) {
-  const { isDocumentBlock, isDashboardWidget, paddingStart, paddingEnd } = useDatabaseContext();
   const {
+    viewport: { scroll, pinColumnHeader: pinHeader, paddingStart, paddingEnd },
     rowMeasure,
     rowOverscan = DEFAULT_GRID_ROW_OVERSCAN,
     columnOverscan = DEFAULT_GRID_COLUMN_OVERSCAN,
   } = useGridOptions();
+  const innerScroll = scroll === 'inner';
   const parentRef = useRef<HTMLDivElement | null>(null);
   const parentOffsetRef = useRef<number | null>(null);
   const [parentOffset, setParentOffset] = useState(0);
@@ -76,9 +77,9 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
     // Embedded databases have their own bounded scroll viewport (parentRef itself).
     // Using the outer page scroll container would let @tanstack/react-virtual call
     // scrollTo(0) on the document, jumping the user away on view switches.
-    if (isDocumentBlock) return parentRef.current;
+    if (innerScroll) return parentRef.current;
     return parentRef.current.closest('.appflowy-scroll-container') || getScrollParent(parentRef.current);
-  }, [parentRef, isDocumentBlock]);
+  }, [parentRef, innerScroll]);
 
   const measureParentOffset = useCallback(() => {
     const scrollElement = getScrollElement();
@@ -194,7 +195,7 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
   const getRowKey = useCallback((index: number) => getRenderRowKey(data[index]), [data]);
   // Keep one real header in the card's scrollable content so CSS can pin it.
   // Grouped streams begin with a group header and keep their existing layout.
-  const pinColumnHeader = Boolean(isDashboardWidget && data[0]?.type === RenderRowType.Header);
+  const pinColumnHeader = Boolean(pinHeader && data[0]?.type === RenderRowType.Header);
   // A row with unsaved input stays rendered, also when it moves or the user scrolls away: its editor holds the only
   // copy of what was typed.
   const rangeExtractor = useCallback(
@@ -246,17 +247,17 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
       return measureElement(element, entry, instance);
     },
     paddingStart: 0,
-    paddingEnd: isDocumentBlock ? 0 : PADDING_END,
+    paddingEnd: innerScroll ? 0 : PADDING_END,
   });
 
   // Monitor scroll element changes to recalculate offset
   useLayoutEffect(() => {
     const scrollElement = getScrollElement();
 
-    if (!scrollElement || !isDocumentBlock) {
+    if (!scrollElement || !innerScroll) {
       logDebug('[GridVirtualizer] skip observing resize', {
         hasScrollElement: !!scrollElement,
-        isDocumentBlock,
+        innerScroll,
       });
       return;
     }
@@ -287,7 +288,7 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
         cancelAnimationFrame(rafIdRef.current);
       }
     };
-  }, [getScrollElement, updateParentOffset, isDocumentBlock]);
+  }, [getScrollElement, updateParentOffset, innerScroll]);
 
   const lastColumn = columns[columns.length - 1];
   const isLastColumnNewProperty = lastColumn?.type === GridColumnType.NewProperty;
@@ -319,8 +320,8 @@ export function useGridVirtualizer({ data, columns }: { columns: RenderColumn[];
     return () => observer.disconnect();
   }, [isLastColumnNewProperty]);
 
-  const effectivePaddingStart = paddingStart || PADDING_INLINE;
-  const effectivePaddingEnd = paddingEnd || PADDING_INLINE;
+  const effectivePaddingStart = paddingStart ?? PADDING_INLINE;
+  const effectivePaddingEnd = paddingEnd ?? PADDING_INLINE;
 
   const { shouldFill, fillWidth } = useMemo(() => {
     if (!isLastColumnNewProperty || containerWidth <= 0) {

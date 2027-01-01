@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
  */
 export function DatabaseSearchEmptyState() {
   const { t } = useTranslation();
-  const { clearSearch } = useDatabaseSearch();
+  const { clearSearch, searchingDocuments } = useDatabaseSearch();
   const { isDashboardWidget } = useDatabaseContext();
 
   return (
@@ -26,7 +26,7 @@ export function DatabaseSearchEmptyState() {
     >
       {/* The parity id marks the label (as on desktop), so its text check reads only "No results". */}
       <span className='text-sm font-normal leading-5 text-text-secondary' data-parity-id='dash-widget-search-empty'>
-        {t('databaseSearch.noResults')}
+        {searchingDocuments ? t('grid.row.loadingRows') : t('databaseSearch.noResults')}
       </span>
       <button
         className='inline-flex h-7 items-center rounded-200 border border-border-primary bg-transparent px-2 text-sm leading-5 text-text-primary hover:bg-fill-content-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-border-theme-thick'

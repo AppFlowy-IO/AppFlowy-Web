@@ -1,14 +1,14 @@
-import React, { lazy, Suspense } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 
 import { Role, UIVariant } from '@/application/types';
 import { OutlineDrawer } from '@/components/_shared/outline';
 import { useUserWorkspaceInfo } from '@/components/app/app.hooks';
+import { Meetings } from '@/components/app/meetings/Meetings';
+import { Outline } from '@/components/app/outline/Outline';
+import { Search } from '@/components/app/search';
 import NewPage from '@/components/app/view-actions/NewPage';
 import { Workspaces } from '@/components/app/workspaces';
 import { NotificationBell } from '@/components/notifications';
-
-import Outline from 'src/components/app/outline/Outline';
-import { Search } from 'src/components/app/search';
 
 const SideBarBottom = lazy(() => import('@/components/app/SideBarBottom'));
 
@@ -20,9 +20,9 @@ interface SideBarProps {
 }
 
 function SideBar({ drawerWidth, drawerOpened, toggleOpenDrawer, onResizeDrawerWidth }: SideBarProps) {
-  const [scrolled, setScrolled] = React.useState(false);
+  const [scrolled, setScrolled] = useState(false);
 
-  const handleOnScroll = React.useCallback((scrollTop: number) => {
+  const handleOnScroll = useCallback((scrollTop: number) => {
     setScrolled(scrollTop > 10);
   }, []);
 
@@ -46,11 +46,12 @@ function SideBar({ drawerWidth, drawerOpened, toggleOpenDrawer, onResizeDrawerWi
       onScroll={handleOnScroll}
     >
       <div className={'flex w-full flex-1 flex-col gap-1'}>
-        <div className='sticky top-12 z-[1] mx-1 bg-surface-container-layer-00'>
+        <div className='group/actions sticky top-12 z-[1] bg-surface-container-layer-00 px-2 pt-1.5'>
           <Search />
+          <Meetings />
           {role !== Role.Guest && (
             <div
-              className='flex w-full border-b border-transparent pb-3'
+              className='mt-1.5 flex w-full border-b border-transparent pb-3'
               style={{ borderColor: scrolled ? 'var(--border-primary)' : undefined }}
             >
               <NewPage />

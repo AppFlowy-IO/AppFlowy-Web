@@ -1,13 +1,18 @@
 import { act, render, screen } from '@testing-library/react';
 
-import { useDatabaseContext } from '@/application/database-yjs';
 import { RenderRow, RenderRowType } from '@/components/database/components/grid/grid-row/useRenderRows';
+import {
+  DEFAULT_GRID_OPTIONS,
+  DOCUMENT_GRID_OPTIONS,
+  useGridOptions,
+} from '@/components/database/grid/useGridContext';
 
 import { useGridVirtualizer } from '../useGridVirtualizer';
 
-jest.mock('@/application/database-yjs', () => ({
-  PADDING_END: 100,
-  useDatabaseContext: jest.fn(() => ({ isDocumentBlock: true })),
+jest.mock('@/application/database-yjs', () => ({ PADDING_END: 100 }));
+jest.mock('@/components/database/grid/useGridContext', () => ({
+  ...jest.requireActual('@/components/database/grid/useGridContext'),
+  useGridOptions: jest.fn(),
 }));
 jest.mock('@/components/database/components/grid/grid-row', () =>
   jest.requireActual('@/components/database/components/grid/grid-row/useRenderRows')
@@ -82,7 +87,7 @@ describe('deferred grid row measurement', () => {
 
   beforeEach(() => {
     rowLayoutReads = 0;
-    jest.mocked(useDatabaseContext).mockReturnValue({ isDocumentBlock: true } as ReturnType<typeof useDatabaseContext>);
+    jest.mocked(useGridOptions).mockReturnValue(DOCUMENT_GRID_OPTIONS);
     window.ResizeObserver = TestResizeObserver;
     HTMLElement.prototype.scrollTo = jest.fn();
     jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
@@ -166,7 +171,7 @@ describe('deferred grid row measurement', () => {
 
   it('positions a full-page grid after rendering without reading its offset during commit', async () => {
     jest.useFakeTimers();
-    jest.mocked(useDatabaseContext).mockReturnValue({ isDocumentBlock: false } as ReturnType<typeof useDatabaseContext>);
+    jest.mocked(useGridOptions).mockReturnValue(DEFAULT_GRID_OPTIONS);
     const measure = jest
       .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
       .mockImplementation(function (this: HTMLElement) {

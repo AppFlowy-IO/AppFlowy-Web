@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { View, ViewLayout } from '@/application/types';
 import { isDatabaseLayout } from '@/application/view-utils';
+import { ReactComponent as MeetingNoteSvg } from '@/assets/icons/meeting_note.svg';
 import { ReactComponent as UploadIcon } from '@/assets/icons/upload.svg';
 import { DatabaseViewCreationItem } from '@/components/_shared/DatabaseViewCreationItem';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
@@ -19,6 +20,7 @@ import {
 } from '@/components/app/app.hooks';
 import { useDashboardCreationGate } from '@/components/app/hooks/useDashboardCreationGate';
 import { useDatabaseViewCreation } from '@/components/app/hooks/useDatabaseViewCreation';
+import { useMeetingDatabaseCreation } from '@/components/app/hooks/useMeetingDatabaseCreation';
 import { useAnchoredViewPrompt } from '@/components/feature-prompts/anchored-view-prompt';
 import { DropdownMenuGroup } from '@/components/ui/dropdown-menu';
 import { getErrorMessage } from '@/utils/errors';
@@ -39,6 +41,7 @@ function AddPageActions({
   const aiEnabled = useAIEnabled();
   const { available: canCreateDashboard } = useDashboardCreationGate();
   const currentWorkspaceId = useCurrentWorkspaceId();
+  const { create: createMeeting, canCreateIn } = useMeetingDatabaseCreation();
   const confirmViewCreation = useAnchoredViewPrompt();
   const { getAction, checkCreation } = useDatabaseViewCreation({
     getSubscriptions,
@@ -46,18 +49,23 @@ function AddPageActions({
   });
   const checkCreationRef = useLatest(checkCreation);
   const lastChildViewId = view.children?.[view.children.length - 1]?.view_id;
+  const allowCreation = useCallback(
+    async (layout: ViewLayout) => {
+      if (!checkCreationRef.current(layout, onClose)) return false;
+      if (!isDatabaseLayout(layout)) return true;
+      const confirmation = confirmViewCreation();
+
+      // The reminder can outlive the menu and the connection that allowed the click.
+      if (typeof confirmation === 'boolean') return confirmation;
+      return (await confirmation) && checkCreationRef.current(layout);
+    },
+    [checkCreationRef, confirmViewCreation, onClose]
+  );
   const handleAddPage = useCallback(
     async (layout: ViewLayout, name?: string) => {
       if (!addPage) return;
       if (layout === ViewLayout.AIChat && !aiEnabled) return;
-      if (!checkCreationRef.current(layout, onClose)) return;
-      if (isDatabaseLayout(layout)) {
-        const confirmation = confirmViewCreation();
-
-        if (!(await confirmation)) return;
-        // The reminder can outlive the menu and the connection that allowed the click.
-        if (typeof confirmation !== 'boolean' && !checkCreationRef.current(layout)) return;
-      }
+      if (!(await allowCreation(layout))) return;
 
       const loadingToastId = toast.loading(t('document.creating'));
 
@@ -112,7 +120,7 @@ function AddPageActions({
         toast.error(getErrorMessage(e, 'Failed to create page'));
       }
     },
-    [addPage, confirmViewCreation, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, checkCreationRef, onClose, toView, view]
+    [addPage, allowCreation, aiEnabled, currentWorkspaceId, lastChildViewId, openPageModal, t, toView, view]
   );
 
   const actions: {
@@ -225,6 +233,43 @@ function AddPageActions({
           void handleAddPage(ViewLayout.Feed, t('document.plugins.database.newDatabase'));
         },
       },
+      ...(canCreateIn(view)
+        ? [
+            {
+              label: t('meetings.meetingNoteDatabase'),
+              icon: (
+                <MeetingNoteSvg
+                  aria-hidden='true'
+                  data-testid='meeting-note-database-icon'
+                  className='h-5 w-5 text-icon-primary'
+                />
+              ),
+              testId: 'add-meeting-database-button',
+              layout: ViewLayout.Grid,
+              onSelect: async () => {
+                if (!(await allowCreation(ViewLayout.Grid))) return;
+                const loading = toast.loading(t('document.creating'));
+                let created = false;
+
+                try {
+                  const source = await createMeeting(view, t('meetings.meetingNoteDatabase'));
+
+                  if (!source) return;
+                  created = true;
+                  await toView(source.id);
+                } catch (error) {
+                  toast.error(
+                    created
+                      ? t('meetings.actionError')
+                      : getErrorMessage(error, t('settings.meetingNotes.creationFailed'))
+                  );
+                } finally {
+                  toast.dismiss(loading);
+                }
+              },
+            },
+          ]
+        : []),
       {
         label: t('moreAction.import'),
         icon: <UploadIcon className='h-5 w-5 text-icon-primary' />,
@@ -234,7 +279,7 @@ function AddPageActions({
         },
       },
     ],
-    [aiEnabled, canCreateDashboard, handleAddPage, t, onImportClick, view]
+    [aiEnabled, canCreateDashboard, handleAddPage, t, onImportClick, view, canCreateIn, allowCreation, createMeeting, toView]
   );
 
   return (

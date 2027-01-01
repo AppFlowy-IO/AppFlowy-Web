@@ -81,7 +81,7 @@ import { useDatabaseRestoreNotice } from '@/components/app/DatabaseRestoreNotice
 import { useHoldWidgetView } from '@/components/database/dashboard/WidgetContext';
 import { DatabaseRow } from '@/components/database/DatabaseRow';
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
-import DatabaseViews from '@/components/database/DatabaseViews';
+import DatabaseViews, { type EmbeddedGrid } from '@/components/database/DatabaseViews';
 import { shouldUseFixedDatabaseViewport } from '@/components/database/layout';
 import { EmbeddedDatabasePermissionsResolver } from '@/components/editor/components/blocks/database/hooks/useEmbeddedDatabasePermissions';
 import { subscribeCollabDocReset } from '@/components/ws/sync/subscribeCollabDocReset';
@@ -413,6 +413,10 @@ function adoptParkedRowSync(rowKey: string): RowSyncRegistration | undefined {
 }
 
 export interface Database2Props {
+  /** Read all underlying rows with normal sync and peek, without mounting this view's Grid or applying its conditions. */
+  sourceProjection?: React.ReactElement;
+  /** A single Grid with host-supplied chrome, backed by the normal database lifecycle. */
+  embeddedGrid?: EmbeddedGrid;
   workspaceId: string;
   doc: YDoc;
   initialRowMap?: Record<RowId, YDoc>;
@@ -458,6 +462,8 @@ export interface Database2Props {
   activeViewId: string;
   databaseName: string;
   rowId?: string;
+  /** With rowId, show only its side peek. The host remounts for a new target and unmounts on close. */
+  onCloseRowPeek?: () => void;
   modalRowId?: string;
   appendBreadcrumb?: AppendBreadcrumb;
   onChangeView: (viewId: string) => void;
@@ -573,9 +579,6 @@ function Database(props: Database2Props) {
     duplicateRowDocument,
     navigateToView,
     modalRowId,
-    isDocumentBlock: _isDocumentBlock,
-    embeddedHeight,
-    isDashboardWidget,
     extraFilters,
     viewConditionsOverlay,
     onViewIdsChanged,
@@ -590,6 +593,15 @@ function Database(props: Database2Props) {
     generateAITranslateForRow,
     onLoadStateChange,
   } = props;
+  // The single-view Grid host owns its viewport. Derive the database geometry
+  // from that same source so the scroller and its parent never disagree.
+  const projecting = Boolean(props.sourceProjection);
+  const viewport = props.embeddedGrid?.options.viewport;
+  const _isDocumentBlock = viewport ? viewport.scroll === 'inner' : props.isDocumentBlock;
+  const isDashboardWidget = !viewport && props.isDashboardWidget;
+  const embeddedHeight = viewport ? viewport.height : props.embeddedHeight;
+  const paddingStart = viewport ? viewport.paddingStart : props.paddingStart;
+  const paddingEnd = viewport ? viewport.paddingEnd : props.paddingEnd;
   const shouldUseFixedViewport = shouldUseFixedDatabaseViewport({
     embeddedHeight,
     isDocumentBlock: _isDocumentBlock,
@@ -913,6 +925,7 @@ function Database(props: Database2Props) {
   const [searchActive, setSearchActive] = useState(false);
 
   const getActiveViewRowDataNeed = useCallback((): RowDataNeed => {
+    if (projecting) return 'full';
     const sharedRoot = doc.getMap(YjsEditorKey.data_section);
     const database = sharedRoot?.get(YjsEditorKey.database) as YDatabase | undefined;
     const view = database?.get(YjsDatabaseKey.views)?.get(activeViewId);
@@ -943,7 +956,7 @@ function Database(props: Database2Props) {
       (conditionsView?.get(YjsDatabaseKey.sorts)?.length ?? 0) > 0
       ? 'full'
       : 'delta';
-  }, [doc, activeViewId, rowId, viewConditionsOverlay, extraFilters, searchActive]);
+  }, [doc, activeViewId, rowId, viewConditionsOverlay, extraFilters, searchActive, projecting]);
 
   const activeViewRowDataNeed = useSyncExternalStore(
     useCallback(
@@ -2050,6 +2063,8 @@ function Database(props: Database2Props) {
     }
   }, [workspaceId, currentDatabaseId, ensureBlobPrefetch]);
 
+  const onCloseRowPeek = rowId ? props.onCloseRowPeek : undefined;
+  const initialModalRowId = onCloseRowPeek ? rowId : modalRowId;
   // Combined modal state to avoid multiple re-renders when updating related values
   const [modalState, setModalState] = useState<{
     rowId: string | null;
@@ -2061,11 +2076,11 @@ function Database(props: Database2Props) {
     permissions?: DatabaseRowPermissions;
     source?: DatabaseRowPeekSource;
   }>(() => ({
-    rowId: modalRowId || null,
-    viewId: modalRowId ? activeViewId : null,
+    rowId: initialModalRowId || null,
+    viewId: initialModalRowId ? activeViewId : null,
     databaseDoc: null,
     rowMap: null,
-    mode: 'center_peek',
+    mode: onCloseRowPeek ? 'side_peek' : 'center_peek',
   }));
 
   const mobileContext = useMobileContext();
@@ -2131,7 +2146,7 @@ function Database(props: Database2Props) {
         isDocumentBlock: Boolean(_isDocumentBlock),
         publish: props.variant === UIVariant.Publish,
         mobile: mobileContext,
-        raw: readViewOpenPagesIn(doc, activeViewId),
+        raw: projecting ? 'side_peek' : props.embeddedGrid?.options.rows?.openPagesIn ?? readViewOpenPagesIn(doc, activeViewId),
         layout: readViewLayout(doc, activeViewId),
         source: options?.source ?? (isDashboardWidget ? 'dashboard_widget' : 'view'),
       });
@@ -2235,6 +2250,8 @@ function Database(props: Database2Props) {
       onOpenRowPage,
       openRowInHostPeek,
       props.variant,
+      projecting,
+      props.embeddedGrid?.options.rows?.openPagesIn,
       props.embeddedPermissionSource,
       rowOrdersStore,
       readOnly,
@@ -2294,7 +2311,8 @@ function Database(props: Database2Props) {
       rowMap: null,
       mode: 'center_peek',
     });
-  }, []);
+    onCloseRowPeek?.();
+  }, [onCloseRowPeek]);
 
   useHoldWidgetView(modalState.rowId !== null);
 
@@ -2371,8 +2389,8 @@ function Database(props: Database2Props) {
       subscribeToRowPassState: rowPass.subscribe,
       getSeedsRevision: seedsProgress.getRevision,
       subscribeToSeedsProgress: seedsProgress.subscribe,
-      paddingStart: props.paddingStart,
-      paddingEnd: props.paddingEnd,
+      paddingStart,
+      paddingEnd,
       isDocumentBlock: _isDocumentBlock,
       embeddedHeight,
       isDashboardWidget,
@@ -2426,8 +2444,8 @@ function Database(props: Database2Props) {
       subscribeToCellLocalMutations,
       rowPass,
       seedsProgress,
-      props.paddingStart,
-      props.paddingEnd,
+      paddingStart,
+      paddingEnd,
       _isDocumentBlock,
       embeddedHeight,
       isDashboardWidget,
@@ -2531,7 +2549,31 @@ function Database(props: Database2Props) {
   );
 
   if (!activeViewId) {
-    return <div className={'min-h-[120px] w-full'} />;
+    return onCloseRowPeek ? null : <div className={'min-h-[120px] w-full'} />;
+  }
+
+  const rowPeek = modalState.rowId && modalContextValue ? (
+    <PeekContextProvider value={modalContextValue} source={modalState.source}>
+      <DatabaseRowModal
+        key={modalContextValue.databaseDoc.guid}
+        rowId={modalState.rowId}
+        open={Boolean(modalState.rowId)}
+        initialMode={modalState.mode === 'side_peek' ? 'side' : 'center'}
+        openPage={onOpenRowPage || (modalState.databaseDoc && navigateToView) ? handleOpenPeekAsPage : undefined}
+        onOpenChange={handleModalOpenChange}
+        onRegisterPrepare={registerRowPrepare}
+      />
+    </PeekContextProvider>
+  ) : null;
+
+  if (onCloseRowPeek) return rowPeek;
+  if (props.sourceProjection) {
+    return (
+      <>
+        <DatabaseContextProvider value={mainContextValue}>{props.sourceProjection}</DatabaseContextProvider>
+        {rowPeek}
+      </>
+    );
   }
 
   return (
@@ -2556,6 +2598,7 @@ function Database(props: Database2Props) {
                   )}
                 >
                   <DatabaseViews
+                    embeddedGrid={props.embeddedGrid}
                     visibleViewIds={visibleViewIds}
                     databasePageId={databasePageId}
                     viewName={databaseName}
@@ -2570,19 +2613,7 @@ function Database(props: Database2Props) {
                 </div>
               )}
             </DatabaseContextProvider>
-            {modalState.rowId && modalContextValue && (
-              <PeekContextProvider value={modalContextValue} source={modalState.source}>
-                <DatabaseRowModal
-                  key={modalContextValue.databaseDoc.guid}
-                  rowId={modalState.rowId}
-                  open={Boolean(modalState.rowId)}
-                  initialMode={modalState.mode === 'side_peek' ? 'side' : 'center'}
-                  openPage={onOpenRowPage || (modalState.databaseDoc && navigateToView) ? handleOpenPeekAsPage : undefined}
-                  onOpenChange={handleModalOpenChange}
-                  onRegisterPrepare={registerRowPrepare}
-                />
-              </PeekContextProvider>
-            )}
+            {rowPeek}
           </div>
         </DatabaseExtraFiltersContext.Provider>
       </DatabaseViewOverlayContext.Provider>

@@ -5,6 +5,7 @@ import { useFieldSelector, useConditionsReadOnly } from '@/application/database-
 import { FilterType } from '@/application/database-yjs/database.type';
 import { useEnterAdvancedMode, useRemoveFilter } from '@/application/database-yjs/dispatch';
 import { useDetachedFilterStore } from '@/application/database-yjs/dispatch/detached-filters';
+import { useProjectedFieldName } from '@/application/database-yjs/field-projection';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as FilterIcon } from '@/assets/icons/filter.svg';
@@ -45,7 +46,7 @@ function FieldMenuTitle({
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
   const { field } = useFieldSelector(fieldId);
-  const fieldName = field?.get(YjsDatabaseKey.name) ?? '';
+  const fieldName = useProjectedFieldName(fieldId) ?? field?.get(YjsDatabaseKey.name) ?? '';
 
   const context = useConditionsContext();
   const setAdvancedMode = context?.setAdvancedMode;

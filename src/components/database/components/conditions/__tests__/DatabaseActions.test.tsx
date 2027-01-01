@@ -271,6 +271,33 @@ describe('DatabaseActions template support', () => {
     expect(Boolean(screen.queryByTestId('database-actions-search'))).toBe(searchable);
   });
 
+  it('configures Open as page independently of the Grid toolbar tools', () => {
+    mockUseDatabaseViewLayout.mockReturnValue(DatabaseViewLayout.Grid);
+    mockUseDatabaseContext.mockReturnValue({
+      activeViewId: 'view-1',
+      databasePageId: 'database-page',
+      isDocumentBlock: true,
+      navigateToView: jest.fn(),
+    } as ReturnType<typeof useDatabaseContext>);
+
+    const toolbar = (openAsPage: boolean) => (
+      <DatabaseSearchProvider activeViewId='view-1'>
+        <DatabaseActions gridToolbar={{ tools: ['filter', 'sort', 'search'], openAsPage }} />
+      </DatabaseSearchProvider>
+    );
+    const { rerender } = render(toolbar(false));
+
+    expect(screen.queryByTestId('database-actions-open-as-page')).toBeNull();
+    expect(screen.queryByTestId('database-actions-settings')).toBeNull();
+    expect(screen.queryByTestId('database-template-button')).toBeNull();
+    expect(screen.getByTestId('filters-button')).toBeTruthy();
+    expect(screen.getByTestId('sorts-button')).toBeTruthy();
+    expect(screen.getByTestId('database-actions-search')).toBeTruthy();
+
+    rerender(toolbar(true));
+    expect(screen.getByTestId('database-actions-open-as-page')).toBeTruthy();
+  });
+
   it('matches the editable Gallery action order and accessible labels', () => {
     mockUseDatabaseViewLayout.mockReturnValue(DatabaseViewLayout.Gallery);
     mockUseDatabaseContext.mockReturnValue({

@@ -16,7 +16,10 @@ import {
   DatabaseConditionsActionsContext,
   DatabaseConditionsContext,
 } from '@/components/database/components/conditions/context';
-import { DatabaseSearchProvider } from '@/components/database/components/conditions/DatabaseSearchContext';
+import {
+  DatabaseSearchProvider,
+  type DatabaseSearchProviderProps,
+} from '@/components/database/components/conditions/DatabaseSearchContext';
 import { DatabaseTabs } from '@/components/database/components/tabs';
 import { HistoricalDashboardPlaceholder } from '@/components/database/dashboard/HistoricalDashboardPlaceholder';
 import { useDashboardModeStore } from '@/components/database/dashboard/hooks/useDashboardModeStore';
@@ -29,7 +32,9 @@ import { DatabaseHistoryScope } from '@/components/database/DatabaseHistoryScope
 import { Calendar } from '@/components/database/fullcalendar';
 import { GalleryViewProvider } from '@/components/database/gallery/GalleryViewContext';
 import { Grid } from '@/components/database/grid';
+import { GridFieldProjection } from '@/components/database/grid/GridFieldProjection';
 import { GridGroupingProvider } from '@/components/database/grid/GridGroupingContext';
+import type { GridOptions } from '@/components/database/grid/useGridContext';
 import {
   getDatabaseViewportStyle,
   shouldAutoShrinkDatabaseViewport,
@@ -70,11 +75,12 @@ const FormBuilderView = lazy(() =>
 );
 
 /*
- * Two compositions share the pieces below: a database page, a document
+ * The compositions below share the same viewport, search and grouping: a database page, a document
  * block or a row page (`PageDatabaseViews`: tabs, conditions bar, every view
  * of the database) and a dashboard widget (`WidgetDatabaseViews`: the widget
  * header from the dashboard chunk, one view in the widget card, conditions
- * in popovers).
+ * in popovers). A single embedded Grid supplies its own section header and
+ * toolbar around the shared viewport and conditions.
  */
 
 /** Where the views render: `history` is an immutable history preview, `widget` a dashboard widget. */
@@ -372,7 +378,14 @@ function WidgetConditionsProvider({ children }: { children: ReactNode }) {
   );
 }
 
+export interface EmbeddedGrid {
+  options: GridOptions;
+  searchRowDocuments?: DatabaseSearchProviderProps['searchRowDocuments'];
+  render: (body: ReactNode, conditions: ReactNode) => ReactNode;
+}
+
 export interface DatabaseViewsProps {
+  embeddedGrid?: EmbeddedGrid;
   onChangeView: (viewId: string) => void;
   /**
    * Called when a new view is added via the + button.
@@ -778,6 +791,37 @@ export function WidgetDatabaseViews({
   );
 }
 
+// A single-view host owns its toolbar and never persists or rearranges tabs.
+// Search, grouping, the viewport and condition editors all use the page providers.
+function EmbeddedGridViews({
+  activeViewId,
+  fixedHeight,
+  onSearchActiveChange,
+  embeddedGrid: { options, render, searchRowDocuments },
+}: DatabaseViewsProps & { embeddedGrid: EmbeddedGrid }) {
+  const geometry = useDatabaseViewportGeometry(fixedHeight, DatabaseViewLayout.Grid);
+  const body = (
+    <DatabaseViewport geometry={geometry}>
+      <Grid options={options} />
+    </DatabaseViewport>
+  );
+
+  return (
+    <DatabaseHistoryScope className='flex w-full min-w-0 flex-col'>
+      <BarConditionsProvider>
+        <DatabaseSearchProvider
+          activeViewId={activeViewId}
+          applyToRows
+          onActiveChange={onSearchActiveChange}
+          searchRowDocuments={searchRowDocuments}
+        >
+          <GridGroupingProvider>{render(body, <DatabaseConditionsPanel />)}</GridGroupingProvider>
+        </DatabaseSearchProvider>
+      </BarConditionsProvider>
+    </DatabaseHistoryScope>
+  );
+}
+
 /**
  * The views of a database: a dashboard widget's own composition inside a
  * widget (`DatabaseContext.isDashboardWidget`), the page composition
@@ -791,6 +835,13 @@ export function WidgetDatabaseViews({
  */
 const DatabaseViews = memo(function DatabaseViews(props: DatabaseViewsProps) {
   const { isDashboardWidget } = useDatabaseContext();
+
+  if (props.embeddedGrid) {
+    const select = props.embeddedGrid.options.fields?.select;
+    const grid = <EmbeddedGridViews {...props} embeddedGrid={props.embeddedGrid} />;
+
+    return select ? <GridFieldProjection select={select}>{grid}</GridFieldProjection> : grid;
+  }
 
   if (isDashboardWidget) {
     return (

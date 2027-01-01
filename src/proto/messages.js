@@ -4314,6 +4314,7 @@ export const notification = $root.notification = (() => {
          * @property {notification.IDatabaseRestored|null} [databaseRestored] WorkspaceNotification databaseRestored
          * @property {notification.IStorageLimitExceeded|null} [storageLimitExceeded] WorkspaceNotification storageLimitExceeded
          * @property {notification.IPageVerificationChanged|null} [pageVerificationChanged] WorkspaceNotification pageVerificationChanged
+         * @property {notification.IUpcomingEventsChanged|null} [upcomingEventsChanged] WorkspaceNotification upcomingEventsChanged
          */
 
         /**
@@ -4443,17 +4444,25 @@ export const notification = $root.notification = (() => {
          */
         WorkspaceNotification.prototype.pageVerificationChanged = null;
 
+        /**
+         * WorkspaceNotification upcomingEventsChanged.
+         * @member {notification.IUpcomingEventsChanged|null|undefined} upcomingEventsChanged
+         * @memberof notification.WorkspaceNotification
+         * @instance
+         */
+        WorkspaceNotification.prototype.upcomingEventsChanged = null;
+
         // OneOf field names bound to virtual getters and setters
         let $oneOfFields;
 
         /**
          * WorkspaceNotification payload.
-         * @member {"profileChange"|"permissionChanged"|"sectionChanged"|"shareViewsChanged"|"mentionablePersonListChanged"|"serverLimit"|"workspaceMemberProfileChanged"|"folderChanged"|"folderViewChanged"|"inboxNotification"|"commentChanged"|"databaseRestored"|"storageLimitExceeded"|"pageVerificationChanged"|undefined} payload
+         * @member {"profileChange"|"permissionChanged"|"sectionChanged"|"shareViewsChanged"|"mentionablePersonListChanged"|"serverLimit"|"workspaceMemberProfileChanged"|"folderChanged"|"folderViewChanged"|"inboxNotification"|"commentChanged"|"databaseRestored"|"storageLimitExceeded"|"pageVerificationChanged"|"upcomingEventsChanged"|undefined} payload
          * @memberof notification.WorkspaceNotification
          * @instance
          */
         Object.defineProperty(WorkspaceNotification.prototype, "payload", {
-            get: $util.oneOfGetter($oneOfFields = ["profileChange", "permissionChanged", "sectionChanged", "shareViewsChanged", "mentionablePersonListChanged", "serverLimit", "workspaceMemberProfileChanged", "folderChanged", "folderViewChanged", "inboxNotification", "commentChanged", "databaseRestored", "storageLimitExceeded", "pageVerificationChanged"]),
+            get: $util.oneOfGetter($oneOfFields = ["profileChange", "permissionChanged", "sectionChanged", "shareViewsChanged", "mentionablePersonListChanged", "serverLimit", "workspaceMemberProfileChanged", "folderChanged", "folderViewChanged", "inboxNotification", "commentChanged", "databaseRestored", "storageLimitExceeded", "pageVerificationChanged", "upcomingEventsChanged"]),
             set: $util.oneOfSetter($oneOfFields)
         });
 
@@ -4509,6 +4518,8 @@ export const notification = $root.notification = (() => {
                 $root.notification.StorageLimitExceeded.encode(message.storageLimitExceeded, writer.uint32(/* id 13, wireType 2 =*/106).fork()).ldelim();
             if (message.pageVerificationChanged != null && Object.hasOwnProperty.call(message, "pageVerificationChanged"))
                 $root.notification.PageVerificationChanged.encode(message.pageVerificationChanged, writer.uint32(/* id 14, wireType 2 =*/114).fork()).ldelim();
+            if (message.upcomingEventsChanged != null && Object.hasOwnProperty.call(message, "upcomingEventsChanged"))
+                $root.notification.UpcomingEventsChanged.encode(message.upcomingEventsChanged, writer.uint32(/* id 15, wireType 2 =*/122).fork()).ldelim();
             return writer;
         };
 
@@ -4599,6 +4610,10 @@ export const notification = $root.notification = (() => {
                     }
                 case 14: {
                         message.pageVerificationChanged = $root.notification.PageVerificationChanged.decode(reader, reader.uint32());
+                        break;
+                    }
+                case 15: {
+                        message.upcomingEventsChanged = $root.notification.UpcomingEventsChanged.decode(reader, reader.uint32());
                         break;
                     }
                 default:
@@ -4775,6 +4790,16 @@ export const notification = $root.notification = (() => {
                         return "pageVerificationChanged." + error;
                 }
             }
+            if (message.upcomingEventsChanged != null && message.hasOwnProperty("upcomingEventsChanged")) {
+                if (properties.payload === 1)
+                    return "payload: multiple values";
+                properties.payload = 1;
+                {
+                    let error = $root.notification.UpcomingEventsChanged.verify(message.upcomingEventsChanged);
+                    if (error)
+                        return "upcomingEventsChanged." + error;
+                }
+            }
             return null;
         };
 
@@ -4859,6 +4884,11 @@ export const notification = $root.notification = (() => {
                 if (typeof object.pageVerificationChanged !== "object")
                     throw TypeError(".notification.WorkspaceNotification.pageVerificationChanged: object expected");
                 message.pageVerificationChanged = $root.notification.PageVerificationChanged.fromObject(object.pageVerificationChanged);
+            }
+            if (object.upcomingEventsChanged != null) {
+                if (typeof object.upcomingEventsChanged !== "object")
+                    throw TypeError(".notification.WorkspaceNotification.upcomingEventsChanged: object expected");
+                message.upcomingEventsChanged = $root.notification.UpcomingEventsChanged.fromObject(object.upcomingEventsChanged);
             }
             return message;
         };
@@ -4945,6 +4975,11 @@ export const notification = $root.notification = (() => {
                 object.pageVerificationChanged = $root.notification.PageVerificationChanged.toObject(message.pageVerificationChanged, options);
                 if (options.oneofs)
                     object.payload = "pageVerificationChanged";
+            }
+            if (message.upcomingEventsChanged != null && message.hasOwnProperty("upcomingEventsChanged")) {
+                object.upcomingEventsChanged = $root.notification.UpcomingEventsChanged.toObject(message.upcomingEventsChanged, options);
+                if (options.oneofs)
+                    object.payload = "upcomingEventsChanged";
             }
             return object;
         };
@@ -9866,6 +9901,281 @@ export const notification = $root.notification = (() => {
         };
 
         return PageVerificationChanged;
+    })();
+
+    notification.UpcomingEventsChanged = (function() {
+
+        /**
+         * Properties of an UpcomingEventsChanged.
+         * @memberof notification
+         * @interface IUpcomingEventsChanged
+         * @property {string|null} [workspaceId] UpcomingEventsChanged workspaceId
+         * @property {string|null} [connectionId] UpcomingEventsChanged connectionId
+         * @property {string|null} [calendarId] UpcomingEventsChanged calendarId
+         * @property {string|null} [eventsJson] UpcomingEventsChanged eventsJson
+         */
+
+        /**
+         * Constructs a new UpcomingEventsChanged.
+         * @memberof notification
+         * @classdesc Represents an UpcomingEventsChanged.
+         * @implements IUpcomingEventsChanged
+         * @constructor
+         * @param {notification.IUpcomingEventsChanged=} [properties] Properties to set
+         */
+        function UpcomingEventsChanged(properties) {
+            if (properties)
+                for (let keys = Object.keys(properties), i = 0; i < keys.length; ++i)
+                    if (properties[keys[i]] != null)
+                        this[keys[i]] = properties[keys[i]];
+        }
+
+        /**
+         * UpcomingEventsChanged workspaceId.
+         * @member {string} workspaceId
+         * @memberof notification.UpcomingEventsChanged
+         * @instance
+         */
+        UpcomingEventsChanged.prototype.workspaceId = "";
+
+        /**
+         * UpcomingEventsChanged connectionId.
+         * @member {string} connectionId
+         * @memberof notification.UpcomingEventsChanged
+         * @instance
+         */
+        UpcomingEventsChanged.prototype.connectionId = "";
+
+        /**
+         * UpcomingEventsChanged calendarId.
+         * @member {string} calendarId
+         * @memberof notification.UpcomingEventsChanged
+         * @instance
+         */
+        UpcomingEventsChanged.prototype.calendarId = "";
+
+        /**
+         * UpcomingEventsChanged eventsJson.
+         * @member {string} eventsJson
+         * @memberof notification.UpcomingEventsChanged
+         * @instance
+         */
+        UpcomingEventsChanged.prototype.eventsJson = "";
+
+        /**
+         * Creates a new UpcomingEventsChanged instance using the specified properties.
+         * @function create
+         * @memberof notification.UpcomingEventsChanged
+         * @static
+         * @param {notification.IUpcomingEventsChanged=} [properties] Properties to set
+         * @returns {notification.UpcomingEventsChanged} UpcomingEventsChanged instance
+         */
+        UpcomingEventsChanged.create = function create(properties) {
+            return new UpcomingEventsChanged(properties);
+        };
+
+        /**
+         * Encodes the specified UpcomingEventsChanged message. Does not implicitly {@link notification.UpcomingEventsChanged.verify|verify} messages.
+         * @function encode
+         * @memberof notification.UpcomingEventsChanged
+         * @static
+         * @param {notification.IUpcomingEventsChanged} message UpcomingEventsChanged message or plain object to encode
+         * @param {$protobuf.Writer} [writer] Writer to encode to
+         * @returns {$protobuf.Writer} Writer
+         */
+        UpcomingEventsChanged.encode = function encode(message, writer) {
+            if (!writer)
+                writer = $Writer.create();
+            if (message.workspaceId != null && Object.hasOwnProperty.call(message, "workspaceId"))
+                writer.uint32(/* id 1, wireType 2 =*/10).string(message.workspaceId);
+            if (message.connectionId != null && Object.hasOwnProperty.call(message, "connectionId"))
+                writer.uint32(/* id 2, wireType 2 =*/18).string(message.connectionId);
+            if (message.calendarId != null && Object.hasOwnProperty.call(message, "calendarId"))
+                writer.uint32(/* id 3, wireType 2 =*/26).string(message.calendarId);
+            if (message.eventsJson != null && Object.hasOwnProperty.call(message, "eventsJson"))
+                writer.uint32(/* id 4, wireType 2 =*/34).string(message.eventsJson);
+            return writer;
+        };
+
+        /**
+         * Encodes the specified UpcomingEventsChanged message, length delimited. Does not implicitly {@link notification.UpcomingEventsChanged.verify|verify} messages.
+         * @function encodeDelimited
+         * @memberof notification.UpcomingEventsChanged
+         * @static
+         * @param {notification.IUpcomingEventsChanged} message UpcomingEventsChanged message or plain object to encode
+         * @param {$protobuf.Writer} [writer] Writer to encode to
+         * @returns {$protobuf.Writer} Writer
+         */
+        UpcomingEventsChanged.encodeDelimited = function encodeDelimited(message, writer) {
+            return this.encode(message, writer).ldelim();
+        };
+
+        /**
+         * Decodes an UpcomingEventsChanged message from the specified reader or buffer.
+         * @function decode
+         * @memberof notification.UpcomingEventsChanged
+         * @static
+         * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+         * @param {number} [length] Message length if known beforehand
+         * @returns {notification.UpcomingEventsChanged} UpcomingEventsChanged
+         * @throws {Error} If the payload is not a reader or valid buffer
+         * @throws {$protobuf.util.ProtocolError} If required fields are missing
+         */
+        UpcomingEventsChanged.decode = function decode(reader, length, error) {
+            if (!(reader instanceof $Reader))
+                reader = $Reader.create(reader);
+            let end = length === undefined ? reader.len : reader.pos + length, message = new $root.notification.UpcomingEventsChanged();
+            while (reader.pos < end) {
+                let tag = reader.uint32();
+                if (tag === error)
+                    break;
+                switch (tag >>> 3) {
+                case 1: {
+                        message.workspaceId = reader.string();
+                        break;
+                    }
+                case 2: {
+                        message.connectionId = reader.string();
+                        break;
+                    }
+                case 3: {
+                        message.calendarId = reader.string();
+                        break;
+                    }
+                case 4: {
+                        message.eventsJson = reader.string();
+                        break;
+                    }
+                default:
+                    reader.skipType(tag & 7);
+                    break;
+                }
+            }
+            return message;
+        };
+
+        /**
+         * Decodes an UpcomingEventsChanged message from the specified reader or buffer, length delimited.
+         * @function decodeDelimited
+         * @memberof notification.UpcomingEventsChanged
+         * @static
+         * @param {$protobuf.Reader|Uint8Array} reader Reader or buffer to decode from
+         * @returns {notification.UpcomingEventsChanged} UpcomingEventsChanged
+         * @throws {Error} If the payload is not a reader or valid buffer
+         * @throws {$protobuf.util.ProtocolError} If required fields are missing
+         */
+        UpcomingEventsChanged.decodeDelimited = function decodeDelimited(reader) {
+            if (!(reader instanceof $Reader))
+                reader = new $Reader(reader);
+            return this.decode(reader, reader.uint32());
+        };
+
+        /**
+         * Verifies an UpcomingEventsChanged message.
+         * @function verify
+         * @memberof notification.UpcomingEventsChanged
+         * @static
+         * @param {Object.<string,*>} message Plain object to verify
+         * @returns {string|null} `null` if valid, otherwise the reason why it is not
+         */
+        UpcomingEventsChanged.verify = function verify(message) {
+            if (typeof message !== "object" || message === null)
+                return "object expected";
+            if (message.workspaceId != null && message.hasOwnProperty("workspaceId"))
+                if (!$util.isString(message.workspaceId))
+                    return "workspaceId: string expected";
+            if (message.connectionId != null && message.hasOwnProperty("connectionId"))
+                if (!$util.isString(message.connectionId))
+                    return "connectionId: string expected";
+            if (message.calendarId != null && message.hasOwnProperty("calendarId"))
+                if (!$util.isString(message.calendarId))
+                    return "calendarId: string expected";
+            if (message.eventsJson != null && message.hasOwnProperty("eventsJson"))
+                if (!$util.isString(message.eventsJson))
+                    return "eventsJson: string expected";
+            return null;
+        };
+
+        /**
+         * Creates an UpcomingEventsChanged message from a plain object. Also converts values to their respective internal types.
+         * @function fromObject
+         * @memberof notification.UpcomingEventsChanged
+         * @static
+         * @param {Object.<string,*>} object Plain object
+         * @returns {notification.UpcomingEventsChanged} UpcomingEventsChanged
+         */
+        UpcomingEventsChanged.fromObject = function fromObject(object) {
+            if (object instanceof $root.notification.UpcomingEventsChanged)
+                return object;
+            let message = new $root.notification.UpcomingEventsChanged();
+            if (object.workspaceId != null)
+                message.workspaceId = String(object.workspaceId);
+            if (object.connectionId != null)
+                message.connectionId = String(object.connectionId);
+            if (object.calendarId != null)
+                message.calendarId = String(object.calendarId);
+            if (object.eventsJson != null)
+                message.eventsJson = String(object.eventsJson);
+            return message;
+        };
+
+        /**
+         * Creates a plain object from an UpcomingEventsChanged message. Also converts values to other types if specified.
+         * @function toObject
+         * @memberof notification.UpcomingEventsChanged
+         * @static
+         * @param {notification.UpcomingEventsChanged} message UpcomingEventsChanged
+         * @param {$protobuf.IConversionOptions} [options] Conversion options
+         * @returns {Object.<string,*>} Plain object
+         */
+        UpcomingEventsChanged.toObject = function toObject(message, options) {
+            if (!options)
+                options = {};
+            let object = {};
+            if (options.defaults) {
+                object.workspaceId = "";
+                object.connectionId = "";
+                object.calendarId = "";
+                object.eventsJson = "";
+            }
+            if (message.workspaceId != null && message.hasOwnProperty("workspaceId"))
+                object.workspaceId = message.workspaceId;
+            if (message.connectionId != null && message.hasOwnProperty("connectionId"))
+                object.connectionId = message.connectionId;
+            if (message.calendarId != null && message.hasOwnProperty("calendarId"))
+                object.calendarId = message.calendarId;
+            if (message.eventsJson != null && message.hasOwnProperty("eventsJson"))
+                object.eventsJson = message.eventsJson;
+            return object;
+        };
+
+        /**
+         * Converts this UpcomingEventsChanged to JSON.
+         * @function toJSON
+         * @memberof notification.UpcomingEventsChanged
+         * @instance
+         * @returns {Object.<string,*>} JSON object
+         */
+        UpcomingEventsChanged.prototype.toJSON = function toJSON() {
+            return this.constructor.toObject(this, $protobuf.util.toJSONOptions);
+        };
+
+        /**
+         * Gets the default type url for UpcomingEventsChanged
+         * @function getTypeUrl
+         * @memberof notification.UpcomingEventsChanged
+         * @static
+         * @param {string} [typeUrlPrefix] your custom typeUrlPrefix(default "type.googleapis.com")
+         * @returns {string} The default type url
+         */
+        UpcomingEventsChanged.getTypeUrl = function getTypeUrl(typeUrlPrefix) {
+            if (typeUrlPrefix === undefined) {
+                typeUrlPrefix = "type.googleapis.com";
+            }
+            return typeUrlPrefix + "/notification.UpcomingEventsChanged";
+        };
+
+        return UpcomingEventsChanged;
     })();
 
     return notification;

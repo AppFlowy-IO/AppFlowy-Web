@@ -2395,6 +2395,10 @@
       "chooseFile": "파일 선택"
     },
     "aiMeeting": {
+      "openInAppFlowy": "AppFlowy에서 열기",
+      "transcriptionOptions": "전사 옵션",
+      "startInBrowser": "브라우저에서 시작",
+      "startInBrowserHint": "대면 회의에 적합합니다. 마이크 소리만 녹음합니다.",
       "import": {
         "title": "AI 전사",
         "welcome": "회의 내용을 정리하고 바로 공유할 수 있는 노트를 만드세요",

@@ -211,6 +211,43 @@ describe('useBackgroundRowDocLoader', () => {
     }
   );
 
+  it('reconnects every meeting after a new row pass preloads only the first 30 of 32 rows', async () => {
+    const { databaseDoc, databaseId, rowOrders, viewId } = createDatabaseFixture();
+    const ids = ['initial-row', ...Array.from({ length: 31 }, (_, i) => `meeting-${i + 2}`)];
+    const docs = Object.fromEntries(ids.map((id) => [id, createRowDoc(id, databaseId, {})]));
+    const ensureRow = jest.fn(async (id: string) => docs[id]);
+    let context: DatabaseContextState = {
+      activeViewId: viewId, databaseDoc, databasePageId: viewId, readOnly: false,
+      rowMap: docs, workspaceId: 'workspace-id', blobPrefetchComplete: true, ensureRow,
+    };
+
+    rowOrders.push(ids.slice(1).map((id) => ({ id, height: 44 })));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>
+    );
+    const { rerender, unmount } = renderHook(() => useBackgroundRowDocLoader(true, 'meeting-aggregate', 'live'), { wrapper });
+    const connected = () => ensureRow.mock.calls.map(([id]) => id);
+
+    try {
+      await waitFor(() => expect(connected()).toEqual(ids));
+      // The view stays mounted, but Database releases the old sync registrations.
+      context = { ...context, rowMap: {}, blobPrefetchComplete: false };
+      rerender();
+      ensureRow.mockClear();
+      context = {
+        ...context,
+        rowMap: Object.fromEntries(ids.slice(0, 30).map((id) => [id, docs[id]])),
+        blobPrefetchComplete: true,
+      };
+      rerender();
+      await waitFor(() => expect(connected()).toEqual(ids));
+    } finally {
+      unmount();
+      Object.values(docs).forEach((doc) => doc.destroy());
+      databaseDoc.destroy();
+    }
+  });
+
   it('retries realtime hydration even when a detached seed is already readable', async () => {
     jest.useFakeTimers();
     const { databaseDoc, databaseId, viewId } = createDatabaseFixture();

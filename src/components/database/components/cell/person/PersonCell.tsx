@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo } from 'react';
 
 import { CellProps, PersonCell as PersonCellType } from '@/application/database-yjs/cell.type';
 import { MentionablePerson } from '@/application/types';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 
+import { PersonCellLabel } from './PersonCellLabel';
 import PersonCellMenu from './PersonCellMenu';
 import { getPersonIndex } from './personIndex';
 import { useMentionableUsersWithAutoFetch } from './useMentionableUsers';
@@ -108,19 +108,7 @@ export function PersonCell({
 
       return (
         <div key={entry.kind === 'member' ? entry.user.person_id : entry.key} className={chipClassName}>
-          <Avatar className={cn('h-5 w-5', !user && 'bg-fill-content')}>
-            {user && <AvatarImage src={user.avatar_url || undefined} alt={displayName} />}
-            <AvatarFallback className={cn('text-xs', !user && 'text-text-tertiary')}>
-              {user ? displayName : '·'}
-            </AvatarFallback>
-          </Avatar>
-          {/* Compact layouts can hide the label and keep the avatar. */}
-          <span
-            className={cn('person-cell-name truncate text-sm', !user && 'text-text-tertiary')}
-            title={user ? displayName : undefined}
-          >
-            {displayName}
-          </span>
+          <PersonCellLabel displayName={displayName} avatarUrl={user?.avatar_url || undefined} anonymous={!user} />
         </div>
       );
     });
@@ -137,7 +125,7 @@ export function PersonCell({
           ? 'flex-wrap gap-x-2 overflow-x-hidden'
           : // Scrollable only while hovered or focused (or on touch screens): a
             // scroll container at rest costs Chrome two compositor layers per cell.
-            'appflowy-hidden-scroller h-full w-full flex-nowrap overflow-x-hidden overflow-y-hidden hover:overflow-x-auto focus-within:overflow-x-auto [@media(hover:none)]:overflow-x-auto'
+            'appflowy-hidden-scroller h-full w-full flex-nowrap overflow-x-hidden overflow-y-hidden focus-within:overflow-x-auto hover:overflow-x-auto [@media(hover:none)]:overflow-x-auto'
       )}
     >
       {isEmpty ? placeholder || null : renderedEntries}

@@ -673,6 +673,33 @@ describe('AppBusinessLayer permission gates', () => {
     expect(ViewService.refresh).toHaveBeenCalledWith(workspaceId, modalViewId);
   });
 
+  it('closes the meeting peek on a different workspace page even when neither page has a view ID', async () => {
+    function PeekProbe() {
+      const navigation = useContext(AppNavigationContext);
+      const navigate = useNavigate();
+
+      return (
+        <>
+          <button onClick={() => navigate('/meetings')}>Meetings</button>
+          <button onClick={() => navigation?.openPageModal?.(modalViewId, {
+            placement: 'side', rowId: 'row', rowPeek: true,
+          })}>Peek</button>
+          <button onClick={() => navigate('?setting=meeting')}>Settings</button>
+          <button onClick={() => navigate('/trash')}>Trash</button>
+          <output>{navigation?.openPageModalViewId}</output>
+        </>
+      );
+    }
+
+    renderBusinessLayer(new EventEmitter(), [createView(routeViewId), createView(modalViewId)], modalViewId, <PeekProbe />);
+    fireEvent.click(screen.getByText('Meetings'));
+    fireEvent.click(screen.getByText('Peek'));
+    fireEvent.click(screen.getByText('Settings'));
+    expect(screen.getByRole('status').textContent).toBe(modalViewId);
+    fireEvent.click(screen.getByText('Trash'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(''));
+  });
+
   it('probes and closes a denied modal whose view differs from the route', async () => {
     const eventEmitter = new EventEmitter();
     const routeView = createView(routeViewId);

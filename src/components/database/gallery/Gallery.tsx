@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useTranslation } from 'react-i18next';
 
 import { FieldType, Row, useDatabaseContext, useGalleryLayoutSettings, useReadOnly } from '@/application/database-yjs';
+import { canCreateRowInGroup } from '@/application/database-yjs/database.type';
 import { useReorderRowDispatch } from '@/application/database-yjs/dispatch';
 import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
 import { groupTakesNewRows } from '@/application/page-verification/grouping';
@@ -367,9 +368,10 @@ export function Gallery() {
 
   const isSelectGrouping =
     grouping.fieldType === FieldType.SingleSelect || grouping.fieldType === FieldType.MultiSelect;
+  const canCreateInGroup = !readOnly && canCreateRowInGroup(grouping.fieldType);
   // Desktop `delete_group` skips the default group and fields whose groups are derived.
   const canDeleteGroups =
-    !readOnly &&
+    canCreateInGroup &&
     grouping.fieldType !== FieldType.CreatedBy &&
     grouping.fieldType !== FieldType.LastEditedBy &&
     grouping.fieldType !== FieldType.Verification;
@@ -380,7 +382,7 @@ export function Gallery() {
         const limit = groupLimits[group.id] ?? GALLERY_INITIAL_ROW_LIMIT;
         const rows = group.collapsed ? [] : group.rows.slice(0, limit);
         const remaining = group.rows.length - rows.length;
-        const canAddPage = !readOnly && groupTakesNewRows(grouping.fieldType, group.id);
+        const canAddPage = canCreateInGroup && groupTakesNewRows(grouping.fieldType, group.id);
         // Figma puts "New page" in the last row's free slot and falls back to the footer when the row is full.
         const showNewPageTile = canAddPage && remaining === 0 && rows.length % columnCount !== 0;
 

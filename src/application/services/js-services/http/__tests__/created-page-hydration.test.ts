@@ -118,6 +118,23 @@ beforeEach(() => {
 });
 afterEach(() => { documents.splice(0).forEach((document) => document.destroy()); });
 
+it('publishes a meeting source only when the folder confirms its requested preset', async () => {
+  const fixture = databasePage();
+  const prepared = prepareDefaultPage('workspace', parent(), {
+    layout: ViewLayout.Grid, database_kind: 'meeting', name: 'Database',
+  }, ids());
+
+  if (prepared.kind !== 'database') throw new Error('Expected Database');
+  serve(fixture);
+  await expect(verifyCreatedPage(owner, prepared)).rejects.toThrow('missing its meeting source marker');
+  expect(providers.size).toBe(0);
+  fixture.folder.extra = { ...fixture.folder.extra, database_kind: 'meeting' };
+  await expect(verifyCreatedPage(owner, prepared)).resolves.toEqual({
+    view_id: prepared.request.database.view_id, database_id: prepared.request.database.database_id,
+  });
+  expect(openRowCollabDBWithProvider).not.toHaveBeenCalled();
+});
+
 it('hydrates the canonical Document whose server block root differs from the collab ID', async () => {
   const fixture = documentPage();
 

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { SearchService } from '@/application/services/domains';
@@ -125,7 +125,8 @@ export default function RecentOverviews({
     return () => controller.abort();
   }, [workspaceId]);
 
-  useEffect(() => {
+  // The first Tab after the buttons appear must already use native focus navigation.
+  useLayoutEffect(() => {
     if (!topics.length) return;
     onAvailabilityChange?.(true);
     return () => onAvailabilityChange?.(false);

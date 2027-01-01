@@ -2,10 +2,11 @@
 import { stringify as uuidStringify } from 'uuid';
 import * as Y from 'yjs';
 
-import { rowIdFromBytes } from '@/application/database-yjs/row-id';
+import { ERROR_CODE } from '@/application/constants';
 import { hasRowConditionData, invalidateRowConditionCache } from '@/application/database-yjs/condition-value-cache';
 import { dashboardLoadStats } from '@/application/database-yjs/dashboard-load-stats';
 import { DASHBOARD_LOADING } from '@/application/database-yjs/dashboard-loading';
+import { rowIdFromBytes } from '@/application/database-yjs/row-id';
 import { getRowKey } from '@/application/database-yjs/row_meta';
 import {
   captureDatabaseStorageFence,
@@ -24,15 +25,16 @@ import {
   isDatabaseStorageFenceCurrent,
   withDatabaseStorageFence,
 } from '@/application/db/database-storage-fence';
+import { readErrorIdentity } from '@/application/errors/error-message';
 import { deleteRow as deleteCachedRow, getCachedRowDoc } from '@/application/services/js-services/cache';
-import { captureTokenSession, isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
 import { databaseBlobDiff } from '@/application/services/js-services/http/http_api';
 import { EventType, on } from '@/application/session/event';
+import { captureTokenSession, isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
 import { deleteOutboxByObjectId, getCurrentOutboxSession, type SyncOutboxSession } from '@/application/sync-outbox';
 import { YDoc, YjsEditorKey } from '@/application/types';
+import { abortableDelay, throwIfAborted } from '@/application/utils/shared-request';
 import { applyYDoc } from '@/application/ydoc/apply';
 import { database_blob } from '@/proto/database_blob';
-import { abortableDelay, throwIfAborted } from '@/application/utils/shared-request';
 import { Log } from '@/utils/log';
 
 import { createDatabaseBlobDiffPageStage, type DatabaseBlobDiffPageStage } from './page-stage';
@@ -148,6 +150,7 @@ const APPLY_CONCURRENCY = 6;
 const MAX_ROW_DOC_SEEDS = 2000;
 const MAX_ROW_DOC_SEEDS_LOOKUP = 10000;
 const BLOB_DIFF_PENDING_RETRIES = 1;
+const BLOB_DIFF_CAPACITY_RETRIES = 3;
 const BLOB_DIFF_DEFAULT_RETRY_MS = 1000;
 const BLOB_DIFF_MAX_RETRY_MS = 5000;
 const BLOB_DIFF_PAGE_MAX_ITEMS = 256;
@@ -390,6 +393,28 @@ function clearPrefetchCallbacks(entry: SharedPrefetchEntry) {
 function retryDelayMs(retryAfterSecs?: number | null): number {
   if (!retryAfterSecs || retryAfterSecs <= 0) return BLOB_DIFF_DEFAULT_RETRY_MS;
   return Math.min(retryAfterSecs * 1000, BLOB_DIFF_MAX_RETRY_MS);
+}
+
+// Capacity responses can be normalized API errors or raw HTTP 429s. Unlike
+// Pending polling, Retry-After sets the earliest time we may request this page.
+function capacityRetryDelayMs(error: unknown, attempt: number): number {
+  const { retryAfterSecs, response } = error as {
+    retryAfterSecs?: number;
+    response?: { headers?: Record<string, unknown> & { get?: (name: string) => unknown } };
+  };
+  const headers = response?.headers;
+  const raw = headers?.get?.('retry-after') ?? headers?.['retry-after'] ?? headers?.['Retry-After'];
+  const value = String(raw ?? '').trim();
+  const headerMs = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  const delay = Math.max(
+    BLOB_DIFF_DEFAULT_RETRY_MS * 2 ** attempt,
+    Number(retryAfterSecs) * 1000 || 0,
+    headerMs || 0
+  );
+
+  // An overflowing browser timer fires immediately. Defer to a future fetch instead.
+  if (delay > 2_147_483_647) throw error;
+  return delay;
 }
 
 function applyPrefetchOptions(databaseId: string, entry: SharedPrefetchEntry, options?: PrefetchOptions) {
@@ -1878,10 +1903,28 @@ async function fetchReadyDiff(
         },
       });
 
-      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      // When concurrent sources compete for capacity, retry the same page
+      // without using up the separate retry for a Pending response.
+      let busyRetries = 0;
+
+      for (let attempt = 1; attempt <= maxAttempts;) {
         options.assertCurrent?.();
         const attemptStartedAt = Date.now();
-        const diff = await databaseBlobDiff(workspaceId, databaseId, request, options.signal);
+        let diff: database_blob.DatabaseBlobDiffResponse;
+
+        try {
+          diff = await databaseBlobDiff(workspaceId, databaseId, request, options.signal);
+        } catch (error) {
+          const { code, httpStatus } = readErrorIdentity(error);
+          const busy = code === ERROR_CODE.TOO_MANY_REQUESTS || code === ERROR_CODE.RETRY_LATER || httpStatus === 429;
+
+          if (!busy || busyRetries >= BLOB_DIFF_CAPACITY_RETRIES) throw error;
+          const delay = capacityRetryDelayMs(error, busyRetries);
+
+          busyRetries += 1;
+          await abortableDelay(delay, options.signal);
+          continue;
+        }
 
         options.assertCurrent?.();
 
@@ -2023,6 +2066,7 @@ async function fetchReadyDiff(
           message: diff.message ?? null,
         });
 
+        attempt += 1;
         await abortableDelay(delayMs, options.signal);
       }
     }

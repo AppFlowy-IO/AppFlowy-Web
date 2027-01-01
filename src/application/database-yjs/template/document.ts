@@ -55,7 +55,7 @@ interface DocumentSnapshot {
     }
   >;
   meta: {
-    children_map: Record<string, { children: string[] }>;
+    children_map: Record<string, { children: string[] } | null>;
     text_map: Record<string, string>;
   };
 }
@@ -204,9 +204,9 @@ export function decodeTemplateDocumentSnapshot(bytes?: number[]):
   const doc = new Y.Doc();
 
   try {
-    const snapshot = documentType.toObject(documentType.decode(Uint8Array.from(bytes)), {
-      defaults: true,
-    }) as DocumentSnapshot;
+    // Prost can omit the value of a map entry for an empty ChildrenPB.
+    // protobufjs decodes it as null and its toObject converter throws.
+    const snapshot = documentType.decode(Uint8Array.from(bytes)) as unknown as DocumentSnapshot;
 
     if (!snapshot.page_id || !snapshot.blocks[snapshot.page_id] || !snapshot.meta) {
       throw new Error('Missing document root');
@@ -226,6 +226,7 @@ export function decodeTemplateDocumentSnapshot(bytes?: number[]):
       meta.set(YjsEditorKey.children_map, children);
       meta.set(YjsEditorKey.text_map, texts);
       Object.entries(snapshot.meta.children_map).forEach(([id, value]) => {
+        if (!value) return; // Validate missing child orders against the block tree below.
         const order = new Y.Array<string>();
 
         children.set(id, order);

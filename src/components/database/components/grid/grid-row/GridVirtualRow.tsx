@@ -20,10 +20,12 @@ import GridVirtualColumn from '@/components/database/components/grid/grid-column
 import { GridRowProvider } from '@/components/database/components/grid/grid-row/GridRowContext';
 import { useGridRowDraggable } from '@/components/database/components/grid/grid-row/useGridRowDraggable';
 import { getRenderRowKey, RenderRow, RenderRowType } from '@/components/database/components/grid/grid-row/useRenderRows';
+import { GridRowFrame } from '@/components/database/components/grid/GridFrames';
 import { ClearSortingConfirm } from '@/components/database/components/sorts/ClearSortingConfirm';
 import {
   useGridContext,
   useGridInteractionActions,
+  useGridOptions,
   useIsGridRowActive,
 } from '@/components/database/grid/useGridContext';
 import { cn } from '@/lib/utils';
@@ -57,6 +59,8 @@ function GridVirtualRow({
   const rowKey = getRenderRowKey(rowData);
   const rowType = rowData.type;
   const { isGrouped } = useGridContext();
+  const { rows } = useGridOptions();
+  const canDrag = !isGrouped && rows?.reorder !== false;
   const { setHoverRowKey } = useGridInteractionActions();
   const hasActiveCell = useIsGridRowActive(rowKey);
   const readOnly = useReadOnly();
@@ -90,7 +94,7 @@ function GridVirtualRow({
 
     // The handle mounts with the hover controls, which only an editable grid
     // renders: `readOnly` re-runs this effect when they mount or unmount.
-    if (!element || !dragHandle || !isRegularRow || isGrouped || readOnly) return;
+    if (!element || !dragHandle || !isRegularRow || !canDrag || readOnly) return;
 
     const data = {
       instanceId,
@@ -137,7 +141,7 @@ function GridVirtualRow({
         },
       })
     );
-  }, [hasSorted, rowId, rowIndex, registerRow, instanceId, dragHandleRef, isGrouped, isRegularRow, readOnly]);
+  }, [hasSorted, rowId, rowIndex, registerRow, instanceId, dragHandleRef, canDrag, isRegularRow, readOnly]);
 
   // Turning read-only mid-drag unregisters the row, and the adapter ends a drag (onDrop,
   // onDragLeave) only for entries still registered, so the row resets here: not in the
@@ -152,7 +156,7 @@ function GridVirtualRow({
     dragHandleRef,
     // Only an editable row has a handle. Firefox prevents text selection
     // inside a native draggable ancestor.
-    enabled: isRegularRow && !readOnly && !hasActiveCell && !isGrouped,
+    enabled: isRegularRow && !readOnly && !hasActiveCell && canDrag,
     instanceId,
     rowId,
     rowIndex,
@@ -197,12 +201,13 @@ function GridVirtualRow({
               rowId={rowId}
               rowKey={rowKey}
               groupFieldId={rowData.groupFieldId}
+              groupFieldType={rowData.groupFieldType}
               groupId={rowData.groupId}
-              canDrag={!isGrouped}
+              canDrag={canDrag}
             />
           )}
         </div>
-        <div
+        <GridRowFrame
           data-testid={`grid-row-${rowId}`}
           data-row-key={rowKey}
           data-parity-id={
@@ -212,17 +217,14 @@ function GridVirtualRow({
               ? 'dash-widget-grid-row'
               : undefined
           }
-          className={cn(
-            'grid-table-row-content relative flex min-h-[36px]',
-            state.type === GridDragState.DRAGGING && 'opacity-40'
-          )}
+          className={state.type === GridDragState.DRAGGING ? 'opacity-40' : undefined}
           {...rowTint(colors?.color)?.props}
         >
           {children}
           {state.type === GridDragState.IS_OVER && isRegularRow && state.closestEdge && (
             <DropRowIndicator edge={state.closestEdge} />
           )}
-        </div>
+        </GridRowFrame>
 
         <div style={{ width: `${after}px` }} />
       </div>

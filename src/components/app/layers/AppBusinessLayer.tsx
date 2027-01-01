@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FC, type ReactNode } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { validate as uuidValidate } from 'uuid';
 
 import { discardPageCreationsFromEarlierLoads } from '@/application/atomic-creation';
@@ -40,6 +40,7 @@ import {
   DATABASE_TAB_VIEW_ID_QUERY_PARAM,
   resolveSidebarSelectedViewId,
 } from '@/components/app/hooks/resolveSidebarSelectedViewId';
+import { MeetingRecorderProvider } from '@/components/editor/components/blocks/ai-meeting/MeetingRecorderProvider';
 import { getErrorDiagnostic, getErrorMessage } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
@@ -47,6 +48,7 @@ import { AppContextConsumer } from '../components/AppContextConsumer';
 import { useAuthInternal } from '../contexts/AuthInternalContext';
 import { DatabaseRestoreNoticeProvider } from '../DatabaseRestoreNotice';
 import { useDatabaseOperations } from '../hooks/useDatabaseOperations';
+import { useMeetingAvailability } from '../hooks/useMeetingEnabled';
 import { useMentionLocalIndexSources } from '../hooks/useMentionLocalIndexSources';
 import { usePageOperations } from '../hooks/usePageOperations';
 import { useRowOfMissingView } from '../hooks/useRowOfMissingView';
@@ -185,6 +187,7 @@ function purgePermissionProbeTarget(workspaceId: string, routeViewId: string, ta
 // Depends on workspace ID and sync context from previous layers
 export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   const authContext = useAuthInternal();
+  const meetingEnabled = useMeetingAvailability();
   const { currentWorkspaceId, isAuthenticated, userWorkspaceInfo } = authContext;
   const requesterId = isAuthenticated ? getTokenParsed()?.user?.id ?? userWorkspaceInfo?.userId : undefined;
   const currentRequesterIdRef = useRef(requesterId);
@@ -196,6 +199,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   const syncContext = useSyncInternal();
   const { revertCollabVersion } = syncContext;
   const params = useParams();
+  const { pathname } = useLocation();
   const [searchParams] = useSearchParams();
 
   // UI state
@@ -509,7 +513,7 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   useEffect(() => {
     if (!currentWorkspaceId || !requesterId) return;
 
-    // Nothing offers to finish a page creation that a reload interrupted.
+    // The journal keeps interrupted creations that still need explicit recovery.
     discardPageCreationsFromEarlierLoads(currentWorkspaceId).catch((error) => {
       Log.warn('[AtomicCreation] Could not discard page creations from an earlier load', {
         message: getErrorMessage(error),
@@ -1032,8 +1036,10 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
   }, []);
 
   useEffect(() => {
+    // Workspace pages such as Meetings and Trash have no view ID. The path
+    // distinguishes them without closing a peek on a query-only change.
     setPagePreview((current) => current?.options?.placement === 'side' ? undefined : current);
-  }, [currentWorkspaceId, viewId]);
+  }, [currentWorkspaceId, pathname]);
 
   // Refresh outline
   const refreshOutline = useCallback(async () => {
@@ -1272,14 +1278,23 @@ export const AppBusinessLayer: FC<AppBusinessLayerProps> = ({ children }) => {
                   workspaceId={currentWorkspaceId || ''}
                   eventEmitter={syncContext.eventEmitter}
                 >
-                  <AppContextConsumer
-                    requestAccessError={requestAccessError}
-                    openModalViewId={openModalViewId}
-                    previewOptions={pagePreview?.options}
-                    closeModal={closePageModal}
+                  <MeetingRecorderProvider
+                    workspaceId={currentWorkspaceId || ''}
+                    userId={requesterId}
+                    enabled={meetingEnabled && authContext.aiEnabled !== false}
+                    bindViewSync={bindViewSync}
+                    scheduleDeferredCleanup={syncContext.scheduleDeferredCleanup}
+                    toView={enhancedToView}
                   >
-                    {children}
-                  </AppContextConsumer>
+                    <AppContextConsumer
+                      requestAccessError={requestAccessError}
+                      openModalViewId={openModalViewId}
+                      previewOptions={pagePreview?.options}
+                      closeModal={closePageModal}
+                    >
+                      {children}
+                    </AppContextConsumer>
+                  </MeetingRecorderProvider>
                 </DatabaseRestoreNoticeProvider>
               </AppSyncContext.Provider>
             </AppEventEmitterContext.Provider>

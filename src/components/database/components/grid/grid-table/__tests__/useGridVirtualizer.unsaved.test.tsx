@@ -4,11 +4,12 @@ import { RenderRow, RenderRowType } from '@/components/database/components/grid/
 
 import { useGridVirtualizer } from '../useGridVirtualizer';
 
-const mockDatabaseContext = { isDocumentBlock: true, isDashboardWidget: false };
+let mockPinColumnHeader = false;
 
-jest.mock('@/application/database-yjs', () => ({
-  PADDING_END: 100,
-  useDatabaseContext: () => mockDatabaseContext,
+jest.mock('@/application/database-yjs', () => ({ PADDING_END: 100 }));
+jest.mock('@/components/database/grid/useGridContext', () => ({
+  ...jest.requireActual('@/components/database/grid/useGridContext'),
+  useGridOptions: () => ({ viewport: { scroll: 'inner', pinColumnHeader: mockPinColumnHeader } }),
 }));
 jest.mock('@/components/database/components/grid/grid-row', () =>
   jest.requireActual('@/components/database/components/grid/grid-row/useRenderRows')
@@ -58,7 +59,7 @@ describe('a grid row with unsaved input', () => {
   const originalScrollTo = HTMLElement.prototype.scrollTo;
 
   beforeEach(() => {
-    mockDatabaseContext.isDashboardWidget = false;
+    mockPinColumnHeader = false;
     window.ResizeObserver = class {
       observe = jest.fn();
       unobserve = jest.fn();
@@ -109,7 +110,7 @@ describe('a grid row with unsaved input', () => {
   });
 
   it('stays next to the header of a dashboard widget', () => {
-    mockDatabaseContext.isDashboardWidget = true;
+    mockPinColumnHeader = true;
     render(<Grid data={[header, ...rows]} />);
     editorOf().focus();
     scrollTo(60);

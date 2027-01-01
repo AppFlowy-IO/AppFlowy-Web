@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { EventEmitter } from 'events';
 
 import { APP_EVENTS } from '@/application/constants';
 import { AccessService, ViewService } from '@/application/services/domains';
@@ -20,6 +19,8 @@ import {
   canUsePageHistoryAction,
   canUseViewMutationActions,
 } from '@/components/app/view-actions/viewActionPermission';
+
+import type { EventEmitter } from 'events';
 
 /** How long an answer serves later lookups; the app-level permission probe keeps its own for as long. */
 const OBJECT_PERMISSION_TTL_MS = 10_000;
@@ -254,6 +255,7 @@ export function useViewActionPermissions(
   const permissionForCurrentView = cachedPermission ?? loadedPermission;
   const canRead = hasLoadedViewActionPermissions && permissionForCurrentView?.can_read === true;
   const canWrite = canRead && permissionForCurrentView.can_write;
+  const canComment = canRead && permissionForCurrentView.can_comment === true;
   const canShare = canRead && permissionForCurrentView.can_share;
   const canManageViewActions = hasLoadedViewActionPermissions
     ? canUseViewMutationActions({ objectPermission: permissionForCurrentView })
@@ -280,6 +282,7 @@ export function useViewActionPermissions(
     permissionError: error,
     retryPermission: retryable ? retry : undefined,
     canRead,
+    canComment,
     canShare,
     canWrite,
     canCreateViewActions,

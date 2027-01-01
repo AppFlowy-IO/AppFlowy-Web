@@ -12,6 +12,7 @@ import { getErrorDiagnostic } from '@/utils/errors';
 import { Log } from '@/utils/log';
 
 import { awaitAtomicRequest, ownedRequestConfig } from './atomic-creation-api';
+import { readBinaryErrorResponse } from './binary-error';
 import { APIResponse, APIError, executeAPIRequest, executeAPIVoidRequest, getAxios, parseRetryAfterSecs } from './core';
 import { getHistoryBytes } from './history-binary';
 
@@ -626,9 +627,11 @@ export async function databaseBlobDiff(
     validateStatus: (status) => status === 200 || status === 202,
   });
 
-  const bytes = new Uint8Array(response.data);
+  // Cloud may return a JSON capacity or permission error with HTTP 200.
+  const error = await readBinaryErrorResponse(response);
 
-  return database_blob.DatabaseBlobDiffResponse.decode(bytes);
+  if (error) throw error;
+  return database_blob.DatabaseBlobDiffResponse.decode(new Uint8Array(response.data));
 }
 
 export type PageRestoreReason = 'repair' | 'history' | 'unknown';

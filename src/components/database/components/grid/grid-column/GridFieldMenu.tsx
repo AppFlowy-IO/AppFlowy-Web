@@ -80,12 +80,14 @@ function GridFieldActions({
 
 /** A header cell's field menu, with its property editor and confirmations; the cell renders it beside its content. */
 function GridFieldMenu({
+  fixedColumns,
   fieldId,
   rowKey,
   isSticky,
   menuOpen,
   setMenuOpen,
 }: {
+  fixedColumns?: boolean;
   fieldId: string;
   /** The render key of the cell's header row. */
   rowKey: string;
@@ -147,7 +149,7 @@ function GridFieldMenu({
   const operations = useMemo<FieldOperation[]>(() => {
     const items: FieldOperation[] = [];
 
-    if (!isEditingDisabled) {
+    if (!isEditingDisabled && (!fixedColumns || type === FieldType.Relation || type === FieldType.CreatedTime)) {
       items.push({
         testId: 'edit-property',
         label: t('grid.field.editProperty'),
@@ -158,6 +160,19 @@ function GridFieldMenu({
         },
       });
     }
+
+    const filter = canCreateFilter
+      ? [{
+          testId: 'filter',
+          label: t('grid.settings.filter'),
+          icon: <FilterIcon />,
+          onSelect: handleCreateFilter,
+        }]
+      : [];
+
+    // A fixed embed can configure its existing properties, including an
+    // unbound Relation, without exposing schema or visibility mutations.
+    if (fixedColumns) return [...items, ...filter];
 
     items.push(
       {
@@ -188,16 +203,7 @@ function GridFieldMenu({
           onHideProperty(fieldId);
         },
       },
-      ...(canCreateFilter
-        ? [
-            {
-              testId: 'filter',
-              label: t('grid.settings.filter'),
-              icon: <FilterIcon />,
-              onSelect: handleCreateFilter,
-            },
-          ]
-        : []),
+      ...filter,
       // A database holds one Verification property.
       ...(type === FieldType.Verification
         ? []
@@ -240,6 +246,7 @@ function GridFieldMenu({
     return items;
   }, [
     t,
+    fixedColumns,
     isPrimary,
     setActivePropertyId,
     fieldId,
@@ -270,7 +277,7 @@ function GridFieldMenu({
           {isEditingDisabled && (
             <div className='mb-2 px-2 py-1.5 text-sm text-text-secondary'>{t('common.editNotSupported')}</div>
           )}
-          {!isEditingDisabled && (
+          {!isEditingDisabled && !fixedColumns && (
             <PropertyProfile
               className={'mb-2'}
               fieldId={fieldId}
@@ -319,6 +326,7 @@ function GridFieldMenu({
       </DropdownMenu>
 
       <PropertyMenu
+        configurationOnly={fixedColumns}
         open={propertyMenuOpen}
         onOpenChange={(status) => {
           if (!status) {

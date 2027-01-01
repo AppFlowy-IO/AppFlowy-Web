@@ -1,6 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode, useState } from 'react';
 
+import { ColumnResizeHandle } from '@/components/database/components/grid/ColumnResizeHandle';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+
 import { TimelineColumnResizeHandle } from '../TimelineColumnResizeHandle';
 
 class TestPointerEvent extends MouseEvent {
@@ -186,4 +189,60 @@ test('a rejected commit still clears the preview and releases capture', () => {
   } finally {
     window.removeEventListener('error', onError);
   }
+});
+
+test('a labelled handle resizes by eight pixels from the keyboard down to its minimum', () => {
+  const onCommit = jest.fn();
+  const props = { fieldId: 'title', label: 'Resize Title', minWidth: 100, onResize: jest.fn(), onCommit };
+  const { rerender } = render(<ColumnResizeHandle {...props} width={112} />);
+  const handle = screen.getByRole('separator', { name: 'Resize Title' });
+
+  expect(handle.tabIndex).toBe(0);
+  expect(handle.getAttribute('aria-orientation')).toBe('vertical');
+  expect(handle.getAttribute('aria-valuenow')).toBe('112');
+  fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+  expect(onCommit).toHaveBeenLastCalledWith('title', 104);
+  rerender(<ColumnResizeHandle {...props} width={104} />);
+  fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+  expect(onCommit).toHaveBeenLastCalledWith('title', 100);
+  rerender(<ColumnResizeHandle {...props} width={100} />);
+  fireEvent.keyDown(handle, { key: 'ArrowLeft' });
+  expect(onCommit).toHaveBeenCalledTimes(2);
+  fireEvent.keyDown(handle, { key: 'ArrowRight' });
+  expect(onCommit).toHaveBeenLastCalledWith('title', 108);
+  expect(props.onResize).not.toHaveBeenCalled();
+});
+
+test('Escape cancels a drag before dismissing its surrounding dialog', () => {
+  const onResize = jest.fn();
+  const onCommit = jest.fn();
+  const onOpenChange = jest.fn();
+
+  render(
+    <Dialog defaultOpen onOpenChange={onOpenChange}>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>Meetings</DialogTitle>
+        <ColumnResizeHandle
+          fieldId='title'
+          label='Resize Title'
+          width={200}
+          minWidth={100}
+          onResize={onResize}
+          onCommit={onCommit}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+  const handle = screen.getByRole('separator', { name: 'Resize Title' });
+
+  fireEvent.pointerDown(handle, { button: 0, clientX: 100 });
+  fireEvent.pointerMove(handle, { clientX: 150 });
+  expect(onResize).toHaveBeenLastCalledWith('title', 250);
+  fireEvent.keyDown(handle, { key: 'Escape' });
+  expect(onResize).toHaveBeenLastCalledWith('title', null);
+  expect(onCommit).not.toHaveBeenCalled();
+  expect(onOpenChange).not.toHaveBeenCalled();
+
+  fireEvent.keyDown(handle, { key: 'Escape' });
+  expect(onOpenChange).toHaveBeenCalledWith(false);
 });

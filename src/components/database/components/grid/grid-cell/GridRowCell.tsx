@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { FieldType, useFieldWrap, useIsRowLoaded, useReadOnly } from '@/application/database-yjs';
 import { CellProps, Cell as CellType } from '@/application/database-yjs/cell.type';
@@ -6,9 +6,9 @@ import { useFieldSelector } from '@/application/database-yjs/selector';
 import { FieldId, YjsDatabaseKey } from '@/application/types';
 import { Cell, CellValue } from '@/components/database/components/cell';
 import { PrimaryCell } from '@/components/database/components/cell/primary';
-import { useGridInteractionActions, useIsGridCellActive } from '@/components/database/grid/useGridContext';
+import { GridCellFrame } from '@/components/database/components/grid/GridFrames';
+import { useGridInteractionActions, useGridOptions, useIsGridCellActive } from '@/components/database/grid/useGridContext';
 import { isFieldEditingDisabled } from '@/components/database/utils/field-editing';
-import { cn } from '@/lib/utils';
 
 export interface GridCellProps {
   rowId: string;
@@ -25,7 +25,9 @@ export function GridRowCell({ rowId, rowKey, fieldId }: GridCellProps) {
   const readOnly = useReadOnly();
   const isPrimary = field?.get(YjsDatabaseKey.is_primary);
   const disableRelationRollupEdit = isFieldEditingDisabled(fieldType as FieldType);
-  const isReadOnlyCell = readOnly || disableRelationRollupEdit;
+  const openPrimary = useGridOptions().rows?.openPrimary;
+  const open = isPrimary ? openPrimary : undefined;
+  const isReadOnlyCell = readOnly || disableRelationRollupEdit || Boolean(open);
   const isRowLoaded = useIsRowLoaded(rowId);
 
   const { setActiveCell, clearActiveCell } = useGridInteractionActions();
@@ -64,7 +66,7 @@ export function GridRowCell({ rowId, rowKey, fieldId }: GridCellProps) {
     }
 
     return Cell;
-  }, [isPrimary]) as React.FC<CellProps<CellType>>;
+  }, [isPrimary]) as FC<CellProps<CellType>>;
 
   const wrap = useFieldWrap(fieldId);
 
@@ -122,26 +124,31 @@ export function GridRowCell({ rowId, rowKey, fieldId }: GridCellProps) {
   // render blank non-primary cells. The primary cell renders a loading
   // indicator (handled inside PrimaryCell).
   if (!isRowLoaded && !isPrimary) {
-    return (
-      <div
-        ref={ref}
-        data-testid={`grid-cell-${rowId}-${fieldId}`}
-        className={cn('grid-cell flex h-full w-full items-start overflow-hidden px-2 text-sm', paddingVertical)}
-      />
-    );
+    return <GridCellFrame ref={ref} data-testid={`grid-cell-${rowId}-${fieldId}`} className={paddingVertical} />;
   }
 
   return (
-    <div
+    <GridCellFrame
       ref={ref}
       data-testid={`grid-cell-${rowId}-${fieldId}`}
-      className={cn('grid-cell flex h-full w-full items-start overflow-hidden px-2 text-sm', paddingVertical)}
+      className={open ? `${paddingVertical} cursor-pointer hover:text-text-action` : paddingVertical}
+      role={open ? 'link' : undefined}
+      tabIndex={open ? 0 : undefined}
+      onClickCapture={open && ((event) => {
+        event.stopPropagation();
+        open(rowId);
+      })}
+      onKeyDown={open && ((event) => {
+        if (event.key !== 'Enter') return;
+        event.stopPropagation();
+        open(rowId);
+      })}
     >
       {/* Only Rollup and Formula cells run the rollup and formula hooks (W17). */}
       <CellValue rowId={rowId} fieldId={fieldId} fieldType={fieldType as FieldType}>
         {renderCell}
       </CellValue>
-    </div>
+    </GridCellFrame>
   );
 }
 

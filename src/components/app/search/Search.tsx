@@ -1,5 +1,5 @@
 import { Dialog, InputBase } from '@mui/material';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { View, ViewLayout } from '@/application/types';
@@ -20,10 +20,10 @@ import {
 } from '@/components/app/app.hooks';
 import RecentViews from '@/components/app/search/RecentViews';
 import ViewList from '@/components/app/search/ViewList';
+import { sidebarActionClass, sidebarActionLabelClass } from '@/components/app/sidebarAction';
 import { findAncestors } from '@/components/chat/lib/views';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
-import { dropdownMenuItemVariants } from '@/components/ui/dropdown-menu';
 import { preventTooltipOnFocus, Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
 import { createHotkey, createHotKeyLabel, HOT_KEY_NAME } from '@/utils/hotkeys';
@@ -42,7 +42,10 @@ export function Search() {
   const { t } = useTranslation();
   const [searchValue, setSearchValue] = useState<string>('');
   const [queryStartedAt, setQueryStartedAt] = useState<number>();
-  const [hasRecentTopics, setHasRecentTopics] = useState(false);
+  const hasRecentTopics = useRef(false);
+  const setHasRecentTopics = useCallback((available: boolean) => {
+    hasRecentTopics.current = available;
+  }, []);
   const [composing, setComposing] = useState(false);
   const [submittedWorkspace, setSubmittedWorkspace] = useState<string>();
   const [askingAI, setAskingAI] = useState<boolean>(false);
@@ -172,18 +175,20 @@ export function Search() {
 
   return (
     <>
-      <Tooltip delayDuration={1000} disableHoverableContent>
+      <Tooltip delayDuration={500} disableHoverableContent>
         <TooltipTrigger asChild onFocus={preventTooltipOnFocus}>
-          <button
+          <Button
             type='button'
+            variant='ghost'
             aria-label={t('search.sidebarSearchIcon')}
             aria-haspopup='dialog'
+            aria-expanded={open}
             onClick={() => setOpen(true)}
-            className={dropdownMenuItemVariants({ className: 'w-full' })}
+            className={sidebarActionClass}
           >
-            <SearchIcon />
-            {t('button.search')}
-          </button>
+            <SearchIcon aria-hidden='true' className='opacity-70' />
+            <span className={sidebarActionLabelClass}>{t('button.search')}</span>
+          </Button>
         </TooltipTrigger>
         <TooltipContent side='right'>
           <div className={'flex flex-col gap-1'}>
@@ -219,7 +224,7 @@ export function Search() {
           }}
           onKeyDown={(event) => {
             // Keep the ranked topic buttons reachable before Recent's document-level Tab shortcut.
-            if (event.key === 'Tab' && hasRecentTopics && !searchValue.trim()) event.stopPropagation();
+            if (event.key === 'Tab' && hasRecentTopics.current && !searchValue.trim()) event.stopPropagation();
             if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || composing) {
               event.stopPropagation();
               // Some IMEs end composition just before dispatching their confirmation key.

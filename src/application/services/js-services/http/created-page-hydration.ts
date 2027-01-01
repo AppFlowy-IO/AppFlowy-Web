@@ -107,6 +107,10 @@ function validateDatabase(doc: Y.Doc, folder: View, prepared: PreparedDatabase):
     throw new Error('Created database and folder identities differ');
   }
 
+  if (prepared.request.extra?.database_kind === 'meeting' && folder.extra.database_kind !== 'meeting') {
+    throw new Error('Created database is missing its meeting source marker');
+  }
+
   const fields = requireMap(database.get('fields'));
   const views = requireMap(database.get('views'));
 

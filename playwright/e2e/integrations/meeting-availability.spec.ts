@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 
 import { fixtureHTML, test } from '../../support/integrations-server';
+import { installAudioSources, tones } from '../../support/meeting-recording';
 import { mockServerInfo } from '../../support/server-info-helpers';
 
 const path = '/app/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002';
@@ -18,6 +19,7 @@ test.beforeEach(async ({ page }) => {
 for (const enabled of [false, undefined, true]) {
   test(`AI Transcript follows enable_meeting=${enabled}`, async ({ page, integrationsURL }) => {
     const server = await mockServerInfo(page, { ai_enabled: true, enable_meeting: enabled });
+
     await page.goto(`${integrationsURL}${path}?server-info`, { waitUntil: 'commit' });
     await expect(page.getByTestId('code-document-snapshot')).toHaveAttribute('data-ready', 'true', { timeout: 60_000 });
     await page.getByTestId('editor-content').locator('.text-element').last().click();
@@ -28,16 +30,12 @@ for (const enabled of [false, undefined, true]) {
 
     if (enabled) {
       await expect(option).toBeEnabled();
-      // A Calendar action queued for this page used to open the microphone/tab chooser on mount.
-      await page.evaluate(async ({ moduleUrl, viewId }) => {
-        const { requestMeetingStart } = await import(moduleUrl);
-        requestMeetingStart(viewId);
-      }, { moduleUrl: '/src/application/integrations/meeting-start.ts', viewId: path.split('/').pop()! });
       await page.keyboard.press('Enter');
       const upload = block.getByRole('button', { name: 'Transcribe audio file' });
+
       await expect(upload).toBeEnabled();
-      await expect(block.getByRole('button', { name: 'Microphone only' })).toHaveCount(0);
-      await expect(block.getByRole('button', { name: 'Meeting tab and microphone' })).toHaveCount(0);
+      await expect(block.getByRole('button', { name: 'New AI meeting notes' })).toBeEnabled();
+      await expect(block.getByRole('button', { name: 'Start transcribing' })).toBeHidden();
       await block.getByRole('textbox').fill('Saved meeting');
       await block.getByRole('textbox').press('Enter');
       server.setServerInfo({ enable_meeting: false });
@@ -58,6 +56,28 @@ for (const enabled of [false, undefined, true]) {
   });
 }
 
+for (const [mode, action] of [
+  ['preferences', 'Start transcribing'],
+  ['desktop-handoff', 'Open in AppFlowy'],
+]) {
+  test(`Calendar focuses ${action} in Notes without requesting audio on mount`, async ({ page, integrationsURL }) => {
+    await mockServerInfo(page, { ai_enabled: true, enable_meeting: true });
+    await page.route('**/api/workspace/*/settings/meeting-notes', (route) => route.fulfill({ status: 404 }));
+    await page.addInitScript(installAudioSources, tones);
+    await page.goto(`${integrationsURL}${path}?server-info&calendar-start&${mode}`, { waitUntil: 'commit' });
+    await expect(page.getByTestId('code-document-snapshot')).toHaveAttribute('data-ready', 'true', { timeout: 60_000 });
+    await page.getByTestId('editor-content').locator('.text-element').last().click();
+    await page.keyboard.type('/meeting');
+    await page.getByTestId('slash-menu-aiMeetingNote').click();
+    const block = page.locator('.ai-meeting-block');
+
+    await expect(block.getByRole('button', { name: action, exact: true })).toBeFocused();
+    await expect(block.getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(block.getByRole('button', { name: /Microphone only|Meeting tab and microphone/ })).toHaveCount(0);
+    expect(await page.evaluate(() => window.meetingCaptureRequests)).toEqual([]);
+  });
+}
+
 test('saved meeting summary actions explain that AI meeting notes are unavailable', async ({ page, integrationsURL }) => {
   await mockServerInfo(page, { enable_meeting: false });
   const seed = {
@@ -71,6 +91,7 @@ test('saved meeting summary actions explain that AI meeting notes are unavailabl
 
   await page.goto(`${integrationsURL}${path}?server-info&seed=${encodeURIComponent(JSON.stringify(seed))}`, { waitUntil: 'commit' });
   const regenerate = page.getByRole('button', { name: 'Regenerate', exact: true });
+
   await expect(regenerate).toBeDisabled();
   await regenerate.hover({ force: true });
   await expect(page.getByRole('tooltip')).toHaveText('AI meeting notes are unavailable. Contact your workspace administrator to enable AssemblyAI.');

@@ -30,6 +30,10 @@ import * as rollupCache from '@/application/database-yjs/rollup/cache';
 import * as rowOrderVisibility from '@/application/database-yjs/row-order-visibility';
 import { createViewConditionsOverlay } from '@/application/database-yjs/view-conditions-overlay';
 import { createRowOrdersStore, usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
+import {
+  DatabaseSearchProvider,
+  useDatabaseSearch,
+} from '@/components/database/components/conditions/DatabaseSearchContext';
 import { RowPeekRowNavigation } from '@/components/database/row-peek/RowPeekRowNavigation';
 import {
   MentionablePerson,
@@ -1256,6 +1260,50 @@ describe('useRowOrdersSelector row search (WP09 §1.2)', () => {
     await waitFor(() => expect(search.ids()).toEqual(['row-a']));
     search.setQuery('');
     await waitFor(() => expect(search.ids()).toEqual(['row-c', 'row-a', 'row-b']));
+  });
+
+  it('adds document matches in filtered row order and discards late or failed searches', async () => {
+    const fixture = createDatabaseFixture();
+    const Wrapper = createWrapper(fixture);
+    const search = jest.fn();
+    let answer: (ids: Set<string>) => void;
+
+    fixture.filters.push([createTextFilter('match')]);
+    search.mockImplementationOnce(() => new Promise<Set<string>>((resolve) => (answer = resolve)));
+    const { result } = renderHook(
+      () => ({ ...useDatabaseSearch(), ids: useRowOrdersSelector()?.map((row) => row.id) }),
+      {
+        wrapper: ({ children }) => (
+          <Wrapper>
+            <DatabaseSearchProvider activeViewId={fixture.viewId} applyToRows searchRowDocuments={search}>
+              {children}
+            </DatabaseSearchProvider>
+          </Wrapper>
+        ),
+      }
+    );
+
+    expect(search).not.toHaveBeenCalled();
+    act(() => result.current.setQuery('second'));
+    await waitFor(() => expect(result.current.ids).toEqual(['row-b']));
+    expect(result.current.searchingDocuments).toBe(true);
+    act(() => answer(new Set(['row-c', 'row-a', 'unknown'])));
+    await waitFor(() => expect(result.current.ids).toEqual(['row-a', 'row-b']));
+    expect(result.current.searchingDocuments).toBe(false);
+
+    search.mockImplementationOnce(() => new Promise<Set<string>>((resolve) => (answer = resolve)));
+    act(() => result.current.setQuery('previous'));
+    const signal = search.mock.calls[1][1] as AbortSignal;
+
+    search.mockRejectedValueOnce(new Error('offline'));
+    act(() => result.current.setQuery('first'));
+    await waitFor(() => expect(result.current.searchingDocuments).toBe(false));
+    expect(signal.aborted).toBe(true);
+    await act(async () => answer(new Set(['row-b'])));
+    await waitFor(() => expect(result.current.ids).toEqual(['row-a']));
+    act(() => result.current.clearSearch());
+    await waitFor(() => expect(result.current.ids).toEqual(['row-a', 'row-b']));
+    expect(search).toHaveBeenCalledTimes(3);
   });
 
   it.each([FieldType.Person, FieldType.CreatedBy, FieldType.LastEditedBy])(

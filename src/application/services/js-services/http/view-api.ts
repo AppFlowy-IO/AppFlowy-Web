@@ -21,8 +21,22 @@ export async function getAppOutline(workspaceId: string): Promise<AppOutlineResp
   }));
 }
 
+// Space creators are i64s. Preserve the original digits before JSON.parse
+// can collapse two different owners into the same JavaScript number.
+function parseSpaceCreators(body: unknown) {
+  if (typeof body !== 'string' || !body.trim()) return body;
+
+  return JSON.parse(body.replace(/"created_by"\s*:\s*(\d{16,})(?=\s*[,}])/g, '"created_by":"$1"')) as unknown;
+}
+
 export async function getView(workspaceId: string, viewId: string, depth: number = 1) {
   const url = `/api/workspace/${workspaceId}/view/${viewId}?depth=${depth}`;
+
+  if (workspaceId === viewId) {
+    return executeAPIRequest<View>(() =>
+      getAxios()?.get<APIResponse<View>>(url, { transformResponse: [parseSpaceCreators], skipResponseCache: true })
+    );
+  }
 
   return executeAPIRequest<View>(() => getAxios()?.get<APIResponse<View>>(url));
 }

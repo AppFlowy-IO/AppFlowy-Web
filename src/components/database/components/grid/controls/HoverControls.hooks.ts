@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { useDatabaseFields, useDatabaseView } from '@/application/database-yjs';
+import { canCreateRowInGroup, type FieldType } from '@/application/database-yjs/database.type';
 import { useDuplicateRowDispatch, useNewRowDispatch } from '@/application/database-yjs/dispatch';
 import { getGridGroupCellsData } from '@/components/database/components/grid/grid-row/GridNewRow';
 import { useGridContext, useIsGridRowHovered } from '@/components/database/grid/useGridContext';
@@ -46,7 +47,8 @@ export function useHoverControlsDisplay(rowKey: string) {
   };
 }
 
-export function useHoverControlsActions(rowId: string, groupFieldId?: string, groupId?: string) {
+export function useHoverControlsActions(rowId: string, groupFieldId?: string, groupId?: string, groupFieldType?: FieldType) {
+  const canInsert = canCreateRowInGroup(groupFieldType);
   const { pending: addBelowLoading, run: runBelow } = useRowCreationAction();
   const { pending: addAboveLoading, run: runAbove } = useRowCreationAction();
   const { pending: duplicateLoading, run: runDuplicate } = useRowCreationAction();
@@ -61,22 +63,24 @@ export function useHoverControlsActions(rowId: string, groupFieldId?: string, gr
   );
 
   const onAddRowBelow = useCallback(async () => {
+    if (!canInsert) return;
     await runBelow(() => onNewRow({ beforeRowId: rowId, cellsData: getCellsData() }));
-  }, [getCellsData, onNewRow, rowId, runBelow]);
+  }, [canInsert, getCellsData, onNewRow, rowId, runBelow]);
 
   const onAddRowAbove = useCallback(async () => {
-    if (!rowOrders) return;
+    if (!canInsert || !rowOrders) return;
     const index = rowOrders.findIndex((row) => row.id === rowId);
     const beforeRowId = index > 0 ? rowOrders[index - 1].id : undefined;
 
     await runAbove(() => onNewRow({ beforeRowId, cellsData: getCellsData() }));
-  }, [getCellsData, onNewRow, rowId, rowOrders, runAbove]);
+  }, [canInsert, getCellsData, onNewRow, rowId, rowOrders, runAbove]);
 
   const onDuplicateRow = useCallback(async () => {
     await runDuplicate(() => duplicateRow(rowId));
   }, [duplicateRow, rowId, runDuplicate]);
 
   return {
+    canInsert,
     onAddRowBelow,
     onDuplicateRow,
     onAddRowAbove,

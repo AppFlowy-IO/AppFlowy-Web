@@ -245,6 +245,9 @@ export const DatabaseViewOverlayContext = createContext<YDatabaseView | undefine
  */
 export const DatabaseSearchQueryContext = createContext<string>('');
 
+/** Optional note-body matches for this view's current query. Never part of a saved filter. */
+export const DatabaseSearchRowIdsContext = createContext<ReadonlySet<RowId> | undefined>(undefined);
+
 export const useDatabaseSearchQuery = () => useContext(DatabaseSearchQueryContext);
 
 export const useDatabaseViewOverlay = () => useContext(DatabaseViewOverlayContext);
