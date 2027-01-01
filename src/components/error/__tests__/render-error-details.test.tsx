@@ -33,3 +33,13 @@ it.each([['page', SomethingError], ['view', ElementFallbackRender]] as const)(
     }
   }
 );
+
+it('keeps the error details usable when the decorative image is unavailable', () => {
+  const { container } = render(<SomethingError error={new Error('Offline')} />);
+  const illustration = container.querySelector('img')!;
+
+  expect(illustration.alt).toBe('');
+  fireEvent.error(illustration);
+  expect(illustration.hidden).toBe(true);
+  expect(screen.getByRole('button', { name: /copy error/i })).toBeTruthy();
+});
