@@ -46,6 +46,8 @@ export interface MeetingTurn {
 export interface MeetingHistory {
   version: string;
   turns: MeetingTurn[];
+  /** The owner can still clear messages withheld after a change to the meeting. */
+  has_hidden_turns?: boolean;
 }
 
 type NewAnswer = MeetingChatAnswer & { history_version: string };
@@ -86,6 +88,7 @@ function validAnswer(reply: MeetingChatAnswer) {
 
 function validHistory(data: MeetingHistory) {
   return typeof data?.version === 'string' && !!data.version && Array.isArray(data.turns) && data.turns.length <= MAX_MEETING_TURNS &&
+    (data.has_hidden_turns === undefined || typeof data.has_hidden_turns === 'boolean') &&
     data.turns.every((turn) =>
       typeof turn?.request_id === 'string' && turn.request_id &&
       typeof turn.question === 'string' && turn.question.trim() && validAnswer(turn.reply) &&
@@ -111,7 +114,7 @@ export const meetingChatClient: MeetingChatClient = {
       privateResponse
     );
 
-    if (!validHistory(data) || data.turns.length) throw new Error('Invalid cleared history');
+    if (!validHistory(data) || data.turns.length || data.has_hidden_turns) throw new Error('Invalid cleared history');
     return data;
   },
 

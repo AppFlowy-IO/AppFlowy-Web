@@ -160,7 +160,7 @@ export function useMeetingChat(
     if (signal.aborted || !checkSession()) return false;
     const turn = { question, reply, request_id: body.request_id, skill: body.skill };
 
-    setHistory({ version, turns: [...current.turns, turn].slice(-MAX_MEETING_TURNS) });
+    setHistory({ ...current, version, turns: [...current.turns, turn].slice(-MAX_MEETING_TURNS) });
     setDraft('');
     retry.current = undefined;
     return true;
@@ -235,6 +235,7 @@ export function useMeetingChat(
 
   return {
     turns: history?.turns ?? [], ready: !!history, draft, setDraft, pending, error,
+    canClear: !!history && (history.turns.length > 0 || !!history.has_hidden_turns),
     tooLong, ask,
     cancel, clear, close: () => reset(), resume, authorize,
   };

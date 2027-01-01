@@ -268,7 +268,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
             <div className='font-medium'><TemplateLabel multiline>{title}</TemplateLabel></div>
             <div className='text-xs text-text-secondary'>{t('document.aiMeeting.chat.scope')}</div>
           </div>
-          {chat.turns.length > 0 && (
+          {chat.canClear && (
             <ClearHistory disabled={!!chat.pending} onConfirm={chat.clear} />
           )}
           <Button type='button' size='icon' variant='ghost' aria-label={t('button.close')} onClick={() => changeOpen(false)}>

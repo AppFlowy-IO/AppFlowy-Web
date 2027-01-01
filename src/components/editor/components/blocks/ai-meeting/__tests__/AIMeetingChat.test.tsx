@@ -109,6 +109,21 @@ function send(input: HTMLElement, question = firstQuestion.question) {
 }
 
 describe('Private meeting questions', () => {
+  it('can clear hidden history after a meeting edit without exposing any withheld turn', async () => {
+    client.history.mockResolvedValueOnce({ version: 'edited', turns: [], has_hidden_turns: true });
+    const { input } = await setup();
+
+    expect(screen.queryByText(savedTurn.question)).toBeNull();
+    expect(client.ask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull());
+    expect(client.clear).toHaveBeenCalledWith('workspace', { source_id: 'row', meeting_block_id: 'meeting' }, 'edited', expect.any(AbortSignal));
+    send(input);
+    await screen.findByText(reply.answer);
+    expect(client.ask).toHaveBeenCalledWith('workspace', { ...firstQuestion, history_version: 'v3' }, expect.any(AbortSignal));
+  });
+
   it('sends only the new question and version, renders HTML literally and confirms a private clear', async () => {
     const { input, container } = await setup();
 
