@@ -3,7 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import { AuthService } from '@/application/services/domains';
 import { getServerHostingMode, getServerInfoSnapshot } from '@/utils/server-info';
 
-import { SERVER_INFO_REFRESH_INTERVAL_MS, useServerInfo } from '../useServerInfo';
+import { retryServerInfo, SERVER_INFO_REFRESH_INTERVAL_MS, useServerInfo } from '../useServerInfo';
 
 jest.mock('@/application/services/domains', () => ({ AuthService: { getServerInfo: jest.fn() } }));
 
@@ -40,6 +40,23 @@ it('refreshes every five minutes and clears a confirmed snapshot during failed r
   expect(result.current.info?.version).toBe('0.17.0');
   await tick(SERVER_INFO_REFRESH_INTERVAL_MS);
   expect(getServerInfo).toHaveBeenCalledTimes(4);
+  unmount();
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it('retries unavailable hosting immediately without starting duplicate requests', async () => {
+  getServerInfo.mockRejectedValueOnce(new Error('offline'));
+  const { result, unmount } = renderHook(() => useServerInfo(true, 'server-a'));
+
+  await tick();
+  expect(result.current.status).toBe('unavailable');
+  act(() => {
+    retryServerInfo();
+    retryServerInfo();
+  });
+  await tick();
+  expect(getServerInfo).toHaveBeenCalledTimes(2);
+  expect(result.current.status).toBe('available');
   unmount();
   expect(jest.getTimerCount()).toBe(0);
 });

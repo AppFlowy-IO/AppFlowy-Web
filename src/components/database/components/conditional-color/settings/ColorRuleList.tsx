@@ -19,6 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 import { isMac } from '@/utils/hotkeys';
 
+import { ConditionSummary } from './ConditionSummary';
 import { fieldName, fillTemplate, summaryText } from './rule-texts';
 import { RuleColorIcon } from './RuleColorPalette';
 import { RuleHint, ruleRowClassName, TwoLines } from './RuleRows';
@@ -49,6 +50,13 @@ function RuleName({ rule }: { rule: ShownRule }) {
 
 function RuleSummary({ rule }: { rule: ShownRule }) {
   const text = summaryText(rule, useValueField(rule.field_id), useRuleWords());
+
+  if (rule.conditions)
+    return (
+      <TwoLines>
+        <ConditionSummary node={rule.conditions} />
+      </TwoLines>
+    );
 
   // What is wrong with a rule has to be read in full.
   return rule.hint ? <span>{text}</span> : <TwoLines>{text}</TwoLines>;
