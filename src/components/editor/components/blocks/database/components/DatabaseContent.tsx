@@ -7,6 +7,8 @@ import { LoadView, LoadViewMeta, UIVariant, YDoc } from '@/application/types';
 import { Database } from '@/components/database';
 import { Button } from '@/components/ui/button';
 
+import { ReadableEmbeddedTab } from '../../ai-meeting/PageDatabases';
+
 import type { EmbeddedDatabasePermissionsStatus } from '../hooks/useEmbeddedDatabasePermissions';
 
 const EMBEDDED_DATABASE_FIXED_HEIGHT = 600;
@@ -98,6 +100,8 @@ export const DatabaseContent = ({
   const canRender = !denied && !retryPermission && access?.settled !== false;
 
   if (canRender && selectedViewId && doc && hasDatabase && !notFound && deletionStatus === 'none') {
+    const readableTab = context.variant === UIVariant.App && access?.settled && access.canRead &&
+      visibleViewIds.includes(selectedViewId) ? selectedViewId : undefined;
     const initialRowMap = isPublishVariant ? getPublishedDatabaseRenderRowMap(doc) : undefined;
 
     return (
@@ -108,37 +112,39 @@ export const DatabaseContent = ({
           width,
         }}
       >
-        <Database
-          {...context}
-          embeddedPermissionSource={permissionSource}
-          readOnly={databaseReadOnly}
-          canWrite={databaseCanWrite}
-          canEditMobileCalendar={databaseCanWrite && canEditMobileCalendar}
-          canShare={databaseCanShare}
-          workspaceId={workspaceId}
-          doc={doc}
-          initialRowMap={initialRowMap}
-          databasePageId={baseViewId}
-          activeViewId={selectedViewId}
-          createRow={createRow}
-          loadView={loadView}
-          navigateToView={navigateToView}
-          onOpenRowPage={onOpenRowPage}
-          openRowInHostPeek={openRowInHostPeek}
-          loadViewMeta={loadViewMeta}
-          databaseName={databaseName}
-          visibleViewIds={visibleViewIds}
-          onChangeView={onChangeView}
-          onViewAdded={onViewAdded}
-          onViewIdsChanged={onViewIdsChanged}
-          tabStructureReadOnly={!onViewIdsChanged}
-          showActions={true}
-          paddingStart={paddingStart}
-          paddingEnd={paddingEnd}
-          isDocumentBlock={true}
-          embeddedHeight={fixedHeight}
-          onRendered={onRendered}
-        />
+        <ReadableEmbeddedTab.Provider value={readableTab}>
+          <Database
+            {...context}
+            embeddedPermissionSource={permissionSource}
+            readOnly={databaseReadOnly}
+            canWrite={databaseCanWrite}
+            canEditMobileCalendar={databaseCanWrite && canEditMobileCalendar}
+            canShare={databaseCanShare}
+            workspaceId={workspaceId}
+            doc={doc}
+            initialRowMap={initialRowMap}
+            databasePageId={baseViewId}
+            activeViewId={selectedViewId}
+            createRow={createRow}
+            loadView={loadView}
+            navigateToView={navigateToView}
+            onOpenRowPage={onOpenRowPage}
+            openRowInHostPeek={openRowInHostPeek}
+            loadViewMeta={loadViewMeta}
+            databaseName={databaseName}
+            visibleViewIds={visibleViewIds}
+            onChangeView={onChangeView}
+            onViewAdded={onViewAdded}
+            onViewIdsChanged={onViewIdsChanged}
+            tabStructureReadOnly={!onViewIdsChanged}
+            showActions={true}
+            paddingStart={paddingStart}
+            paddingEnd={paddingEnd}
+            isDocumentBlock={true}
+            embeddedHeight={fixedHeight}
+            onRendered={onRendered}
+          />
+        </ReadableEmbeddedTab.Provider>
       </div>
     );
   }

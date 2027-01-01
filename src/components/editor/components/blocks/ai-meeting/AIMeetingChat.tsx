@@ -381,9 +381,9 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
             <EvaIcon className='h-6 w-6 shrink-0' aria-hidden />
             <div className='min-w-0 flex-1'>
               <DialogPrimitive.Title asChild>
-                <div className='font-medium'><TemplateLabel multiline>{title}</TemplateLabel></div>
+                <div className='font-medium'><TemplateLabel multiline>{chat.embeddedTitle ?? title}</TemplateLabel></div>
               </DialogPrimitive.Title>
-              <div className='text-xs text-text-secondary'>{t(database ? 'document.aiMeeting.chat.temporary' : 'document.aiMeeting.chat.scope')}</div>
+              <div className='text-xs text-text-secondary'>{t(database || chat.embeddedTitle ? 'document.aiMeeting.chat.temporary' : 'document.aiMeeting.chat.scope')}</div>
             </div>
             <SupportMenu placement='chat' />
             {chat.canClear && (

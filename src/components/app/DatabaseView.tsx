@@ -9,7 +9,6 @@ import { publishDatabasePageSelection } from '@/application/database-yjs/databas
 import { PageService, ViewService } from '@/application/services/domains';
 import { SyncContext } from '@/application/services/js-services/sync-protocol';
 import {
-  DatabaseViewLayout,
   UIVariant,
   View,
   ViewComponentProps,
@@ -45,6 +44,7 @@ import { Database } from '@/components/database';
 import { loadDashboard } from '@/components/database/dashboard/load';
 import { useContainerVisibleViewIds } from '@/components/database/hooks';
 import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
+import { isEvaDatabaseTab } from '@/components/editor/components/blocks/ai-meeting/PageDatabases';
 import { PageEva } from '@/components/editor/components/blocks/ai-meeting/PageEva';
 import { Button } from '@/components/ui/button';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
@@ -64,15 +64,6 @@ type DatabaseViewProps = ViewComponentProps & {
   /** Only the resolved database tab can determine whether it supports page chat. */
   unsupportedTabFallback?: ReactNode;
 };
-
-// Only these tab layouts expose saved rows to the database evidence reader.
-const EVA_TAB_LAYOUTS = new Set([
-  DatabaseViewLayout.Grid,
-  DatabaseViewLayout.Board,
-  DatabaseViewLayout.List,
-  DatabaseViewLayout.Gallery,
-  DatabaseViewLayout.Feed,
-]);
 
 const DATABASE_CONTAINER_RETRY_DELAYS_MS = [500, 1500, 3000] as const;
 
@@ -589,8 +580,7 @@ function DatabaseView(props: DatabaseViewProps) {
   // A row loads its own editor after the tab. Leave the corner to that editor throughout.
   const tab = props.isRouteView && props.variant === UIVariant.App && !props.isTemplateThumb &&
     !panelSearch && !onCloseRowPeek && !rowId && !modalRowId && databaseViews?.get(activeViewId);
-  const showEva = tab && !tab.get(YjsDatabaseKey.is_inline) && !isCollabOwned(activeViewId) &&
-    EVA_TAB_LAYOUTS.has(Number(tab.get(YjsDatabaseKey.layout)));
+  const showEva = tab && isEvaDatabaseTab(tab);
 
   return (
     <div

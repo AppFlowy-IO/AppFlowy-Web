@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 
 import {
@@ -14,6 +14,8 @@ import {
 import { EventType, on } from '@/application/session/event';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { determineErrorType, ErrorType } from '@/application/utils/error-utils';
+
+import { type PageDatabaseTab, PageDatabaseTabs, resolvePageDatabase } from './PageDatabases';
 
 type Pending = 'loading' | 'asking' | 'checking' | 'clearing';
 type ChatError = 'unavailable' | 'failed' | 'historyChanged' | 'historyFailed';
@@ -45,6 +47,8 @@ export function useMeetingChat(
     ? { source_id: sourceId, context: database ? 'database' : 'page' }
     : { source_id: sourceId, meeting_block_id: meetingBlockId }, [sourceId, meetingBlockId, database]);
   const [history, setHistory] = useState<MeetingHistory>();
+  const tabs = useContext(PageDatabaseTabs);
+  const [embedded, setEmbedded] = useState<{ tab: PageDatabaseTab; question: string; turns: MeetingTurn[] }>();
   // Restoring private history must not discover destinations for past requests.
   const [freshRequest, setFreshRequest] = useState<string>();
   const [draft, setDraft] = useState('');
@@ -70,6 +74,7 @@ export function useMeetingChat(
     retry.current = undefined;
     lastDestination.current = undefined;
     setHistory(undefined);
+    setEmbedded(undefined);
     setFreshRequest(undefined);
     setError(reason);
     setDraft('');
@@ -80,6 +85,17 @@ export function useMeetingChat(
   useLayoutEffect(() => {
     if (!open) reset();
   }, [open, reset]);
+
+  // Unmount, permission loss, tab changes and newly ambiguous names revoke the
+  // temporary display and any pending request before another frame is painted.
+  useLayoutEffect(() => {
+    if (!embedded || (!selectedBlockIds?.length &&
+      resolvePageDatabase(embedded.question, tabs, workspaceId) === embedded.tab)) return;
+    cancel();
+    setEmbedded(undefined);
+    setError(undefined);
+    setDraft('');
+  }, [embedded, tabs, workspaceId, selectedBlockIds, cancel]);
 
   function checkSession() {
     if (session.userId && isTokenSessionCurrent(session)) return true;
@@ -116,7 +132,7 @@ export function useMeetingChat(
     };
   }, [open, session, workspaceId, sourceId, meetingBlockId, database, reset]);
 
-  async function run(action: Pending, request: (signal: AbortSignal) => Promise<boolean>): Promise<boolean> {
+  async function run(action: Pending, request: (signal: AbortSignal) => Promise<boolean>, temporary = database): Promise<boolean> {
     if (active.current || !checkSession()) return false;
     const controller = new AbortController();
 
@@ -129,7 +145,7 @@ export function useMeetingChat(
       if (controller.signal.aborted || !checkSession()) return false;
       const { type, statusCode } = determineErrorType(cause);
 
-      if (!database && (statusCode === 409 || type === ErrorType.AlreadyExists)) {
+      if (!temporary && (statusCode === 409 || type === ErrorType.AlreadyExists)) {
         // A clear or another device's write won the race. Never replay a request
         // against a new version without the user's review.
         retry.current = undefined;
@@ -196,7 +212,29 @@ export function useMeetingChat(
 
   function ask() {
     if (!history || !text || tooLong) return;
-    void run('asking', (signal) => submit(signal, history, text));
+    const tab = scope.context === 'page' && !selectedBlockIds?.length && retry.current?.question !== text
+      ? resolvePageDatabase(text, tabs, workspaceId) : undefined;
+
+    void run('asking', async (signal) => {
+      if (!tab) {
+        setEmbedded(undefined);
+        return submit(signal, history, text);
+      }
+
+      // Database answers have no document lifetime. Keep the page's revision,
+      // messages and citation IDs out of this read and preserve them for the next page question.
+      retry.current = undefined;
+      setEmbedded({ tab, question: text, turns: [] });
+      const id = uuid();
+      const reply = await client.ask(workspaceId, {
+        context: 'database', source_id: tab.viewId, question: text, request_id: id, history_version: uuid(),
+      }, signal);
+
+      if (signal.aborted || !checkSession()) return false;
+      setEmbedded({ tab, question: text, turns: [{ question: text, reply, request_id: id }] });
+      setDraft('');
+      return true;
+    }, database || !!tab);
   }
 
   function resume(question?: string, skill?: MeetingSkill) {
@@ -231,7 +269,7 @@ export function useMeetingChat(
   });
 
   function clear() {
-    if (!history || database) return;
+    if (!history || database || embedded) return;
     void run('clearing', async (signal) => {
       const empty = await client.clear(workspaceId, scope, history.version, signal);
 
@@ -248,7 +286,7 @@ export function useMeetingChat(
   }
 
   function authorize(turn: MeetingTurn, source: MeetingChatSource, reveal?: () => boolean) {
-    if (!history || !source) return Promise.resolve(false);
+    if (!history || embedded || !source || source.meeting_section === 'database') return Promise.resolve(false);
     const question = {
       ...scope,
       question: turn.question,
@@ -270,8 +308,9 @@ export function useMeetingChat(
   }
 
   return {
-    lastDestination, freshRequest, turns: history?.turns ?? [], ready: !!history, draft, setDraft, pending, error,
-    canClear: !database && !!history && (history.turns.length > 0 || !!history.has_hidden_turns),
+    lastDestination, freshRequest, ready: !!history, draft, setDraft, pending, error,
+    embeddedTitle: embedded?.tab.title, turns: embedded?.turns ?? history?.turns ?? [],
+    canClear: !database && !embedded && !!history && (history.turns.length > 0 || !!history.has_hidden_turns),
     tooLong, ask,
     cancel, clear, resume, authorize,
   };
