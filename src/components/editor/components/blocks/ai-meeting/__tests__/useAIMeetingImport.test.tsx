@@ -23,13 +23,15 @@ const mockT = (key: string) => {
 let mockEditor: YjsEditor;
 let mockWorkspaceId: string;
 let mockHosted: boolean;
+const mockStates = new Map<number, { metadata: string }>();
+const mockAwareness = { clientID: 7, getStates: () => mockStates, on: jest.fn(), off: jest.fn() };
 const mockSubscriptions = jest.fn();
 const mocked = jest.mocked(api);
 let sequence = 0;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
 jest.mock('slate-react', () => ({ useSlateStatic: () => mockEditor }));
-jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ workspaceId: mockWorkspaceId, getSubscriptions: mockSubscriptions }) }));
+jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ workspaceId: mockWorkspaceId, getSubscriptions: mockSubscriptions, awareness: mockAwareness }) }));
 jest.mock('@/components/app/hooks/useServerInfo', () => ({
   useIsOfficialHosted: () => mockHosted,
   useServerHostingMode: () => mockHosted ? 'cloud' : 'self-hosted',
@@ -82,6 +84,7 @@ beforeEach(() => {
   mockSubscriptions.mockReset();
   jest.mocked(readMediaDuration).mockReset();
   localStorage.clear();
+  mockStates.clear();
   mockWorkspaceId = `workspace-${++sequence}`;
   mockHosted = true;
   mockSubscriptions.mockResolvedValue([]);
@@ -849,5 +852,72 @@ describe('Flutter quota messages and promotion eligibility', () => {
 
     await waitFor(() => expect(result.current.quotaExceeded).toBe(true));
     expect(result.current.showPromotion).toBe(false);
+  });
+});
+
+describe('concurrent meeting imports', () => {
+  const pending = { transcript_id: 'job', transcription_type: 'audioFile', transcript_writer_id: 19 };
+
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('publishes the importing client with the job and clears it on completion', async () => {
+    let finish!: (response: api.MeetingTranscript) => void;
+
+    mocked.getMeetingTranscript.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const { result, readData } = fixture();
+    let done!: Promise<void>;
+
+    act(() => { done = result.current.importSource(file()); });
+    await waitFor(() => expect(mocked.getMeetingTranscript).toHaveBeenCalledTimes(1));
+    expect(readData()).toMatchObject({ transcript_id: 'job', transcript_writer_id: 7 });
+    await act(async () => { finish({ id: 'job', status: 'completed', text: 'A single copy' }); await done; });
+    expect(readData().transcript_writer_id).toBeUndefined();
+  });
+
+  it('leaves the result to its live writer, including across a brief presence gap', async () => {
+    jest.useFakeTimers();
+    mockStates.set(19, { metadata: '{}' });
+    const { onFinished, unmount } = fixture(pending);
+    const change = () => mockAwareness.on.mock.calls[0][1]();
+
+    expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    mockStates.delete(19);
+    change();
+    await act(async () => { await jest.advanceTimersByTimeAsync(1500); });
+    mockStates.set(19, { metadata: '{}' });
+    change();
+    await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
+    expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    expect(onFinished).not.toHaveBeenCalled();
+    unmount();
+    expect(mockAwareness.off).toHaveBeenCalledWith('change', mockAwareness.on.mock.calls[0][1]);
+  });
+
+  it('recovers a departed writer’s job without a second upload or charge', async () => {
+    jest.useFakeTimers();
+    mockStates.set(19, { metadata: '{}' });
+    const { readData, onFinished } = fixture(pending);
+
+    expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    mockStates.delete(19);
+    mockAwareness.on.mock.calls[0][1]();
+    await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
+    expect(mocked.getMeetingTranscript).toHaveBeenCalledTimes(1);
+    expect(mocked.submitMeetingTranscript).not.toHaveBeenCalled();
+    expect(mocked.uploadMeetingAudio).not.toHaveBeenCalled();
+    expect(onFinished).toHaveBeenCalledTimes(1);
+    expect(readData().transcript_writer_id).toBeUndefined();
+  });
+
+  it('cancels recovery if the shared result arrives during the presence check', async () => {
+    jest.useFakeTimers();
+    const { rerender, blockId, transcriptBlockId, onFinished } = fixture(pending);
+
+    expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    applyAudioTranscript(mockEditor, blockId, transcriptBlockId, { id: 'job', text: 'Already saved', segments: [] });
+    rerender({ readOnly: false, enabled: true, hasTranscript: true });
+    await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
+    expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    expect(onFinished).not.toHaveBeenCalled();
   });
 });

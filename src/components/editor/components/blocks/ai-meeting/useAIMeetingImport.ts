@@ -12,7 +12,7 @@ import {
   defaultTranscriptLanguage,
   saveDefaultTranscriptLanguage,
 } from '@/application/integrations/transcription-result';
-import { whenTranscriptionAvailable } from '@/application/integrations/transcription-session';
+import { whenImportRecoverable } from '@/application/integrations/transcription-session';
 import {
   canUpgradeTranscriptionToPro,
   isTranscriptionLimitError,
@@ -88,7 +88,7 @@ export function useAIMeetingImport({
 }) {
   const { t } = useTranslation();
   const editor = useSlateStatic() as YjsEditor;
-  const { workspaceId, getSubscriptions } = useEditorContext();
+  const { workspaceId, getSubscriptions, awareness } = useEditorContext();
   const userId = useAuthenticatedUserIdOptional();
   const hosted = useIsOfficialHosted();
   const [stage, setStage] = useState<AudioTranscriptionStage>('idle');
@@ -256,6 +256,7 @@ export function useAIMeetingImport({
               ? { title: titleFromAudioFile(fileName) }
               : {}),
             transcript_id: id,
+            transcript_writer_id: id ? (awareness?.clientID ?? assertDocExists(editor.sharedRoot).clientID) : undefined,
             recording_state: id ? 'recorded' : 'idle',
             show_notes_directly: false,
           });
@@ -264,7 +265,7 @@ export function useAIMeetingImport({
 
       return currentSession;
     },
-    [blockId, editor, speakerLabels, t, workspaceId]
+    [awareness, blockId, editor, speakerLabels, t, workspaceId]
   );
 
   const run = useCallback(
@@ -341,11 +342,11 @@ export function useAIMeetingImport({
 
     if (!available || hasTranscript || !id || resumedId.current === id || busy) return;
     if (data.transcription_type !== 'audioFile' && data.transcription_type !== 'urlSource') return;
-    return whenTranscriptionAvailable(() => {
+    return whenImportRecoverable(awareness, data.transcript_writer_id, () => {
       resumedId.current = id;
       void run(undefined, id);
     });
-  }, [available, busy, data.transcript_id, data.transcription_type, hasTranscript, run]);
+  }, [available, awareness, busy, data.transcript_id, data.transcript_writer_id, data.transcription_type, hasTranscript, run]);
 
   useEffect(() => {
     // A recovered job on another device can replace this one during a
@@ -371,7 +372,7 @@ export function useAIMeetingImport({
       return;
     }
 
-    updateMeetingData(editor, blockId, { transcript_id: '', recording_state: 'idle', transcription_type: 'none' });
+    updateMeetingData(editor, blockId, { transcript_id: '', transcript_writer_id: undefined, recording_state: 'idle', transcription_type: 'none' });
 
     try {
       await session.current.cancel();

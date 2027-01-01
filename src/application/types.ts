@@ -261,6 +261,8 @@ export interface AIMeetingBlockData extends BlockData {
   summary_language_explicit?: boolean;
   speaker_labels?: boolean;
   transcript_id?: string;
+  /** Document presence client currently applying this pending upload. */
+  transcript_writer_id?: number;
   transcript_language?: string;
   transcription_type?: string;
   youtube_caption_source?: { video_id: string; language: string; is_auto_generated: boolean };

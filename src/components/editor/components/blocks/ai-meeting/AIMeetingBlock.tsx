@@ -616,6 +616,8 @@ export const AIMeetingBlock = memo(
             />
             {importer.busy ? (
               <AIMeetingImportProgress stage={importer.stage} progress={importer.progress} />
+            ) : data.transcript_id && data.transcript_writer_id !== undefined && !hasTranscript && !importer.error && activeTabKey === 'transcript' ? (
+              <AIMeetingImportProgress stage='analyzing' />
             ) : regenerate.isRegeneratingSummary && activeTabKey === 'summary' ? (
               <AIMeetingImportProgress stage={regenerate.isPreprocessingSpeakers ? 'analyzing' : 'summarizing'} />
             ) : null}
