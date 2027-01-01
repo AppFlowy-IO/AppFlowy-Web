@@ -306,6 +306,52 @@ describe('Database task review', () => {
     expect(submit().disabled).toBe(true);
   }
 
+  it('offers no export for an incomplete answer and withdraws an open review if the reply becomes incomplete', async () => {
+    const { props, transcript } = setup();
+    const reply = {
+      ...props.reply, complete: false, tasks: [{ title: 'Publish notes', source_block_id: transcript }],
+    };
+    const partial = <MeetingSkillActions {...props} {...scope} skill='tasks' reply={reply} />;
+    const view = render(partial);
+
+    expect(screen.queryByRole('button')).toBeNull();
+    view.rerender(<MeetingSkillActions {...props} {...scope} skill='tasks' />);
+    await open();
+    await choose('task-destination', 'Backlog');
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    view.rerender(partial);
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('narrows destinations locally and checks only the chosen database', async () => {
+    const { props } = setup();
+
+    render(<MeetingSkillActions {...props} {...scope} skill='tasks' />);
+    await open();
+    const trigger = screen.getByTestId('task-destination');
+
+    fireEvent.keyDown(trigger, { key: 'Enter' });
+    const search = await screen.findByRole('textbox', { name: translations.settings.meetingNotes.search });
+
+    await waitFor(() => expect(document.activeElement).toBe(search));
+    fireEvent.change(search, { target: { value: 'No matching name' } });
+    expect(screen.getByText(translations.databaseSearch.noResults)).toBeTruthy();
+    expect(screen.queryByRole('menuitemradio')).toBeNull();
+    fireEvent.change(search, { target: { value: ' LoG ' } });
+    expect(screen.getAllByRole('menuitemradio')).toHaveLength(1);
+    expect(validate).not.toHaveBeenCalled();
+    fireEvent.keyDown(search, { key: 'Enter' });
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(validate).toHaveBeenCalledWith(scope.workspaceId, 'grid', expect.any(AbortSignal));
+    await choose('task-destination', labels.create);
+    expect(screen.getByTestId('task-destination-parent')).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it('creates only confirmed tasks, preserving the original ordinal, speaker evidence, and edited fields', async () => {
     const { props, notes, read, transcript } = setup();
     const before = read(notes);
@@ -366,7 +412,7 @@ describe('Database task review', () => {
     await waitFor(() => expect(submit().disabled).toBe(false));
     await choose('task-assignee-0', 'Alex · other@team.test');
     fireEvent.click(submit());
-    await screen.findByText(labels.failed);
+    await screen.findByText(/some tasks may already be saved.*retry this same review to avoid duplicates/i);
     expect((screen.getByTestId('task-destination')).disabled).toBe(true);
     expect((screen.getByLabelText(labels.task)).matches(':disabled')).toBe(true);
     click(labels.retry);

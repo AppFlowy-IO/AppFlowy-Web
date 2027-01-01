@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 
 import { formatTimestamp } from './ai-meeting.utils';
 import { reviewedTasks, suggestedMember, type TaskLine, taskLines } from './meeting-task-review';
+import { TaskDatabasePicker } from './TaskDatabasePicker';
 
 import type { TaskDestination, TaskOptions } from './meeting-task-publish';
 
@@ -216,15 +217,7 @@ function TaskForm({ scope, options, onBusy }: {
   return (
     <>
       <div className='min-h-0 space-y-3 overflow-y-auto overscroll-contain px-1'>
-        <TemplateSelect
-          testId='task-destination'
-          label={t(`${key}.destination`)}
-          choices={choices}
-          disabled={locked}
-          value={target}
-          onChange={setTarget}
-          wrapChoices
-        />
+        <TaskDatabasePicker choices={choices} disabled={locked} value={target} onChange={setTarget} />
         {target === NEW ? (
           <>
             <TemplateSelect
