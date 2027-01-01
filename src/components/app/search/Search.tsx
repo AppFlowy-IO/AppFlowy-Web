@@ -49,6 +49,8 @@ export function Search() {
   const [composing, setComposing] = useState(false);
   const [submittedWorkspace, setSubmittedWorkspace] = useState<string>();
   const [askingAI, setAskingAI] = useState<boolean>(false);
+  const [askError, setAskError] = useState<string>();
+  const activeAsk = useRef<symbol>();
   const outline = useAppOutline();
   const currentViewId = useAppViewId();
   const accountId = useAuthenticatedUserIdOptional();
@@ -67,11 +69,24 @@ export function Search() {
     setSubmittedWorkspace(undefined);
   }, [accountId, currentWorkspaceId, aiEnabled]);
 
+  // A late failure belongs to the query that started it, even if the dialog has since reopened.
+  useLayoutEffect(() => {
+    activeAsk.current = undefined;
+    setAskError(undefined);
+  }, [accountId, currentWorkspaceId, aiEnabled, open, searchValue]);
+
   const handleOverviewFailure = useCallback(() => setSubmittedWorkspace(undefined), []);
 
   const handleAskAI = useCallback(
     async (query: string, sources?: AIChatRagSource[]) => {
-      if (!aiEnabled || !addPage || !currentWorkspaceId) return;
+      if (!aiEnabled || !currentWorkspaceId) return;
+      const attempt = Symbol();
+      const showError = (message: string) => {
+        if (activeAsk.current === attempt) setAskError(message);
+      };
+
+      activeAsk.current = attempt;
+      setAskError(undefined);
 
       setAskingAI(true);
       try {
@@ -100,8 +115,8 @@ export function Search() {
           parentViewId = getFallbackAIChatParent(outline)?.view_id;
         }
 
-        if (!parentViewId) {
-          notify.error(t('search.createAIChatFailed', { defaultValue: 'Unable to create an AI chat here' }));
+        if (!parentViewId || !addPage) {
+          showError(t('search.createAIChatFailed', { defaultValue: 'Unable to create an AI chat here' }));
           return;
         }
 
@@ -135,7 +150,7 @@ export function Search() {
         await toView(created.view_id);
         handleClose();
       } catch (error) {
-        notify.error(getErrorMessage(error));
+        showError(getErrorMessage(error));
       } finally {
         setAskingAI(false);
       }
@@ -269,6 +284,11 @@ export function Search() {
             </Button>
           </div>
         </form>
+        {askError && (
+          <div role='alert' className='break-words px-5 pt-2 text-sm text-text-error'>
+            {askError}
+          </div>
+        )}
         {composing ? null : !searchValue.trim() ? (
           <>
             {open && aiEnabled && accountId && currentWorkspaceId && (
