@@ -21,7 +21,6 @@ import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { ReactComponent as CopyIcon } from '@/assets/icons/copy.svg';
 import { ReactComponent as EvaIcon } from '@/assets/icons/eva.svg';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
-import { SupportMenu } from '@/components/_shared/help/Help';
 import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { useMeetingChatPeek } from '@/components/app/contexts/MeetingChatPeek';
 import { ChatInputFrame, chatInputTextClassName } from '@/components/chat/components/chat-input/input-frame';
@@ -385,7 +384,6 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
               </DialogPrimitive.Title>
               <div className='text-xs text-text-secondary'>{t(database || chat.embeddedTitle ? 'document.aiMeeting.chat.temporary' : 'document.aiMeeting.chat.scope')}</div>
             </div>
-            <SupportMenu placement='chat' />
             {chat.canClear && (
               <ClearHistory page={page} disabled={!!chat.pending} onConfirm={chat.clear} />
             )}

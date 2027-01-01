@@ -835,7 +835,7 @@ describe('Eva page launcher', () => {
   });
   afterEach(() => { jest.restoreAllMocks(); });
 
-  it('moves the single help entry into Eva and restores it on pages without Eva', async () => {
+  it('keeps Get support out of the open Eva header and restores it on pages without Eva', async () => {
     const support = { name: translations.questionBubble.help };
     const page = (active: boolean) => (
       <MeetingChatPeekProvider>
@@ -852,17 +852,8 @@ describe('Eva page launcher', () => {
     const input = await screen.findByRole('textbox', { name: copy.pagePrompt });
 
     await waitFor(() => expect((input as HTMLTextAreaElement).readOnly).toBe(false));
-    fireEvent.change(input, { target: { value: 'Keep my draft' } });
-    const action = screen.getByRole('button', support);
-
-    fireEvent.click(action);
-    const links = await screen.findByRole('dialog', support);
-
-    expect(within(links).getByRole('link', support).getAttribute('href')).toBe('https://discord.gg/9Q2xaN37tV');
-    expect(within(links).getByText(translations.questionBubble.documentation)).toBeTruthy();
-    fireEvent.keyDown(links, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog', support)).toBeNull());
-    expect(screen.getByDisplayValue('Keep my draft')).toBeTruthy();
+    expect(screen.queryByRole('button', support)).toBeNull();
+    expect(screen.getByRole('button', { name: translations.button.close })).toBeTruthy();
     expect(client.ask).not.toHaveBeenCalled();
     view.rerender(page(false));
     expect(screen.getByRole('button', support)).toBeTruthy();
@@ -883,6 +874,8 @@ describe('Eva page launcher', () => {
     fireEvent.pointerLeave(panel);
     const links = await screen.findByRole('dialog', support);
 
+    expect(within(links).getByRole('link', support).getAttribute('href')).toBe('https://discord.gg/9Q2xaN37tV');
+    expect(within(links).getByText(translations.questionBubble.documentation)).toBeTruthy();
     expect(within(links).getByText(translations.questionBubble.feedback)).toBeTruthy();
     fireEvent.keyDown(links, { key: 'Escape' });
     await waitFor(() => expect(document.activeElement).toBe(action));
