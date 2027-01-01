@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -61,6 +61,8 @@ type DatabaseViewProps = ViewComponentProps & {
   bindViewSync?: (doc: ViewComponentProps['doc']) => SyncContext | null;
   /** Only the main page owns the app header's selected database tab. */
   isRouteView?: boolean;
+  /** Only the resolved database tab can determine whether it supports page chat. */
+  unsupportedTabFallback?: ReactNode;
 };
 
 // Only these tab layouts expose saved rows to the database evidence reader.
@@ -584,10 +586,10 @@ function DatabaseView(props: DatabaseViewProps) {
 
   // The selected tab owns its filters. The database collab and folder container
   // can each back several tabs, and neither identifies the user's visible view.
-  const tab = databaseViews?.get(activeViewId);
-  const showEva = props.isRouteView && props.variant === UIVariant.App && !props.isTemplateThumb &&
-    !panelSearch && !onCloseRowPeek && !rowId && !modalRowId &&
-    tab && !tab.get(YjsDatabaseKey.is_inline) && !isCollabOwned(activeViewId) &&
+  // A row loads its own editor after the tab. Leave the corner to that editor throughout.
+  const tab = props.isRouteView && props.variant === UIVariant.App && !props.isTemplateThumb &&
+    !panelSearch && !onCloseRowPeek && !rowId && !modalRowId && databaseViews?.get(activeViewId);
+  const showEva = tab && !tab.get(YjsDatabaseKey.is_inline) && !isCollabOwned(activeViewId) &&
     EVA_TAB_LAYOUTS.has(Number(tab.get(YjsDatabaseKey.layout)));
 
   return (
@@ -630,6 +632,7 @@ function DatabaseView(props: DatabaseViewProps) {
         </>
       )}
 
+      {tab && !showEva && props.unsupportedTabFallback}
       {showEva && (
         <PageEva
           database
