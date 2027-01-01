@@ -122,7 +122,9 @@ function ViewActionsPopover({
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      {/* Radix can constrain the full menu to the space measured for the single loading row. */}
       <DropdownMenuContent
+        key={isResolvingViewActionPermissions ? 'loading' : 'ready'}
         data-testid='view-actions-popover'
         align={'start'}
         onCloseAutoFocus={(e) => {
