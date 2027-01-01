@@ -361,6 +361,57 @@ describe('the color settings of a view', () => {
       expect(rule('b')).toMatchObject({ matches_option: false, color: 'Blue' });
     });
 
+    it.each<[string, ColorSettingsEdit]>([
+      ['Match option', { type: 'match_option', id: 'b', on: true }],
+      ['This property', { type: 'choose', id: 'b', about: null, part: 'target', choice: 'cell' }],
+    ])('does not apply a queued %s to a different primary property', async (_, edit) => {
+      const waiting = holdAnswers();
+
+      void send({ type: 'set_color', id: 'a', color: 'Pink' });
+      const outcome = send(edit);
+      const later = send({ type: 'set_color', id: 'c', color: 'Blue' });
+
+      changeRule(view(), 'b', 'field', 'title');
+      await waiting[0].answer();
+      mockAsk.mockImplementation(server.answer);
+      await waiting[1].answer();
+      await expect(outcome).resolves.toEqual({ message: '{grid.row.textSaveFailed}' });
+      await later;
+      expect(stored('b')).not.toHaveProperty('follows');
+      expect(stored('b')).not.toHaveProperty('target');
+      expect(rule('b')).toMatchObject({ field_id: 'title', matches_option: false });
+      expect(stored('a')?.color).toBe('Pink');
+      expect(stored('c')?.color).toBe('Blue');
+    });
+
+    it('accepts a cell target that deliberately promotes a different property', async () => {
+      mockAsk.mockImplementationOnce(async (request) => {
+        const answer = await server.answer(request);
+        const rule = answer.rules.find(({ id }) => id === 'b')!;
+
+        rule.field_id = 'title';
+        return { ...answer, writes: [{ path: ['later', 'rules', 'b', 'field'], value: 'title' }] };
+      });
+      await expect(send({ type: 'set_target_field', id: 'b', field_id: 'title' })).resolves.toEqual({});
+      expect(rule('b')?.field_id).toBe('title');
+      expect(stored('b')?.field).toBe('title');
+    });
+
+    it('rechecks the primary property if a peer changes it during Match option', async () => {
+      mockAsk.mockImplementationOnce(async (request) => {
+        const answer = await server.answer(request);
+
+        changeRule(view(), 'b', 'field', 'title');
+        return answer;
+      });
+      const outcome = send({ type: 'match_option', id: 'b', on: true });
+
+      await expect(outcome).resolves.toEqual({ message: '{grid.row.textSaveFailed}' });
+      await pass(0);
+      expect(stored('b')).not.toHaveProperty('follows');
+      expect(rule('b')?.field_id).toBe('title');
+    });
+
     it('one after the other, each from what the document has after the one before', async () => {
       const waiting = holdAnswers();
 

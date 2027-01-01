@@ -10,6 +10,8 @@ import { DropdownMenuItemTick, DropdownMenuLabel, dropdownMenuItemVariants } fro
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 
+import { partRowId } from './conditions';
+
 export { RuleHint } from './RuleHint';
 
 /** Everything on a page is off while nothing can be stored, so the rows follow the `fieldset` around them. */
@@ -73,6 +75,7 @@ export function RuleChoice({
 /** A part of a rule and what it is set to. */
 export function RulePartRow({
   part,
+  nodeId,
   label,
   value,
   opensPage = true,
@@ -80,6 +83,7 @@ export function RulePartRow({
   onSelect,
 }: {
   part: string;
+  nodeId?: string;
   label: string;
   value: string;
   /** Whether the part is chosen on a page of its own. */
@@ -92,7 +96,7 @@ export function RulePartRow({
     <button
       aria-disabled={isOff || undefined}
       className={ruleRowClassName}
-      data-row-id={`part:${part}`}
+      data-row-id={partRowId(part, nodeId)}
       data-testid={`color-rule-part-${part}`}
       onClick={isOff ? undefined : onSelect}
       type='button'
@@ -107,7 +111,7 @@ export function RulePartRow({
 }
 
 /** A text of up to two lines that shows in full under the pointer if it does not fit. */
-export function TwoLines({ children }: { children: string }) {
+export function TwoLines({ children }: { children: ReactNode }) {
   const text = useRef<HTMLSpanElement>(null);
   const [isOpen, setOpen] = useState(false);
   const isCut = () => !!text.current && text.current.scrollHeight > text.current.clientHeight;

@@ -1,4 +1,4 @@
-import { getColorSettings, getRowColors, stringifyStored } from '../conditional-color-api';
+import { getColorGroupAccess, getColorSettings, getRowColors, stringifyStored } from '../conditional-color-api';
 import { executeAPIRequest, getAxios } from '../core';
 
 jest.mock('../core', () => ({
@@ -6,12 +6,13 @@ jest.mock('../core', () => ({
   getAxios: jest.fn(),
 }));
 
+const get = jest.fn();
 const post = jest.fn();
 const { signal } = new AbortController();
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(getAxios).mockReturnValue({ post } as never);
+  jest.mocked(getAxios).mockReturnValue({ get, post } as never);
 });
 
 afterEach(() => {
@@ -44,6 +45,25 @@ describe('requests of conditional color', () => {
       '/api/workspace/v1/row-colors/settings',
       '{"view":{"layout":0,"later":"612839201736192001"},"fields":[]}',
       { headers: { 'Content-Type': 'application/json' }, signal }
+    );
+  });
+
+  it('checks effective access with auth and sends the workspace for a group change', async () => {
+    get.mockResolvedValueOnce({ data: { data: false } });
+    await expect(getColorGroupAccess('ws', signal)).resolves.toBe(false);
+    expect(get).toHaveBeenCalledWith('/api/workspace/ws/pro-feature-access', { signal, timeout: 8000 });
+    get.mockResolvedValueOnce({ data: {} });
+    await expect(getColorGroupAccess('ws', signal)).rejects.toThrow('Missing workspace');
+    post.mockResolvedValueOnce({ data: { data: { writes: [] } } });
+    await getColorSettings(
+      { view: {}, fields: [], edit: { type: 'add_condition', id: 'a', field_id: 'done', as_group: true } },
+      signal,
+      'ws'
+    );
+    expect(post).toHaveBeenCalledWith(
+      '/api/workspace/v1/row-colors/settings',
+      expect.any(String),
+      expect.objectContaining({ params: { workspace_id: 'ws' } })
     );
   });
 

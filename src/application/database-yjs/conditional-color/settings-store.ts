@@ -5,6 +5,7 @@
  * of them starts from what the document has after the one before. Until an answer comes, the settings show
  * what an edit leads to, as far as that is certain.
  */
+import { ERROR_CODE } from '@/application/constants';
 import { FieldType } from '@/application/database-yjs/database.type';
 import { runDatabaseAction } from '@/application/database-yjs/history';
 import { sameLayoutValue } from '@/application/database-yjs/layout-codec';
@@ -12,6 +13,7 @@ import { RelatedLoaders } from '@/application/database-yjs/related-databases';
 import { pauseOrOnline } from '@/application/database-yjs/try-again';
 import { writeValues } from '@/application/database-yjs/value-writes';
 import {
+  ColorCondition,
   ColorRequestView,
   ColorSettingsAnswer,
   ColorSettingsControl,
@@ -66,6 +68,7 @@ export interface ShownSettings {
 }
 
 export interface EditOutcome {
+  planDenied?: boolean;
   /** The id of the rule that the edit added. */
   added?: string;
   /** What the person has to know. */
@@ -73,10 +76,21 @@ export interface EditOutcome {
 }
 
 interface WaitingEdit {
+  workspaceId?: string;
   edit: ColorSettingsEdit;
+  target?: { id: string; fieldId: string | null };
   loaders: RelatedLoaders;
   finish: (outcome: EditOutcome) => void;
   isSent?: boolean;
+}
+
+// Match option and "This property" use the first predicate at save time.
+// Remember the property that was on screen before any earlier edits finish.
+function colorTarget(edit: ColorSettingsEdit, rules: readonly ShownRule[]): WaitingEdit['target'] {
+  if (edit.type === 'set_target_field') return { id: edit.id, fieldId: edit.field_id };
+  if (edit.type === 'match_option' || (edit.type === 'choose' && edit.part === 'target' && edit.choice === 'cell')) {
+    return { id: edit.id, fieldId: rules.find((rule) => rule.id === edit.id)?.field_id ?? null };
+  }
 }
 
 function withItem(ids: readonly string[], item: string, on: boolean): string[] {
@@ -107,6 +121,21 @@ function withChoice(rule: ShownRule, partId: string, choiceId: string | undefine
 
 /** The rules after an edit, as far as that is certain without the server. */
 function withEdit(rules: readonly ShownRule[], edit: ColorSettingsEdit): readonly ShownRule[] {
+  if ('node_id' in edit && edit.node_id && ['choose', 'set_field', 'set_value', 'toggle'].includes(edit.type)) {
+    const { node_id, ...leafEdit } = edit;
+    const visit = (node: ColorCondition): ColorCondition => {
+      if (node.type === 'group') return { ...node, children: node.children.map(visit) };
+      if (node.node_id !== node_id) return node;
+      const [rule] = withEdit([node.rule], leafEdit as ColorSettingsEdit);
+
+      return { ...node, rule: { ...rule, color: node.rule.color } };
+    };
+
+    return rules.map((rule) =>
+      rule.id === edit.id && rule.conditions ? { ...rule, conditions: visit(rule.conditions) } : rule
+    );
+  }
+
   const change = (toNext: (rule: ShownRule) => ShownRule) =>
     rules.map((rule) => ('id' in edit && rule.id === edit.id ? toNext(rule) : rule));
   const changeValue = (control: ColorSettingsControl, toNext: (content: unknown) => unknown) =>
@@ -206,7 +235,7 @@ export class ColorSettingsStore {
   }
 
   /** Sends what somebody did. `loaders` load the related databases of a rollup or formula that was chosen. */
-  edit(edit: ColorSettingsEdit, loaders: RelatedLoaders): Promise<EditOutcome> {
+  edit(edit: ColorSettingsEdit, loaders: RelatedLoaders, workspaceId?: string): Promise<EditOutcome> {
     return new Promise((finish) => {
       const last = this.waiting[this.waiting.length - 1];
 
@@ -215,7 +244,7 @@ export class ColorSettingsStore {
         last.finish({});
       }
 
-      this.waiting.push({ edit, loaders, finish });
+      this.waiting.push({ edit, loaders, finish, workspaceId, target: colorTarget(edit, this.shown.rules) });
       this.show();
       this.description?.abort();
       void this.run();
@@ -333,17 +362,42 @@ export class ColorSettingsStore {
   }
 
   private async send(waiting: WaitingEdit) {
-    const { edit, loaders, finish } = waiting;
+    const { edit, loaders, finish, target } = waiting;
 
     waiting.isSent = true;
 
     try {
       if ('field_id' in edit) await this.valueTypes.load([edit.field_id], loaders);
-      const { answer, question } = await this.ask(edit);
+      // Resolve predicate IDs and field-dependent colors against the latest
+      // document. Ordinary palette colors, order and deletion are independent.
+      const dependsOnFilter = !['set_color', 'move', 'delete', 'add'].includes(edit.type);
 
-      this.waiting.shift();
-      finish({ added: answer.added, message: answer.message });
-      this.use(answer, question);
+      for (let attempt = 1; ; attempt++) {
+        const { answer, question } = await this.ask(edit, undefined, waiting.workspaceId);
+
+        if (dependsOnFilter && answer.writes.length && stringifyStored(this.question()) !== question) {
+          if (attempt === MAX_ATTEMPTS) throw new Error('Color rules changed while saving');
+          continue;
+        }
+
+        this.waiting.shift();
+        if (
+          target &&
+          answer.writes.length &&
+          answer.rules.find((rule) => rule.id === target.id)?.field_id !== target.fieldId
+        ) {
+          // The answer describes the proposed write. Discard it and refresh
+          // from the actual document, keeping unrelated edits in the queue.
+          this.asked = undefined;
+          this.show();
+          finish({ message: NOT_SAVED });
+          return;
+        }
+
+        finish({ added: answer.added, message: answer.message });
+        this.use(answer, question);
+        break;
+      }
     } catch (error) {
       const dropped = this.waiting;
 
@@ -351,7 +405,11 @@ export class ColorSettingsStore {
       // The later ones were made with this one on the screen.
       this.waiting = [];
       this.show();
-      dropped.forEach(({ finish }, index) => finish(index === 0 ? { message: NOT_SAVED } : {}));
+      const planDenied = handleAPIError(error).code === ERROR_CODE.INVALID_SUBSCRIPTION_PLAN;
+
+      dropped.forEach(({ finish }, index) =>
+        finish(index === 0 ? { message: NOT_SAVED, ...(planDenied && { planDenied }) } : {})
+      );
     }
   }
 
@@ -373,16 +431,17 @@ export class ColorSettingsStore {
   }
 
   /** Asks the server, more than once if it is busy or cannot be reached. */
-  private async ask(edit?: ColorSettingsEdit, signal?: AbortSignal) {
+  private async ask(edit?: ColorSettingsEdit, signal?: AbortSignal, workspaceId?: string) {
     for (let attempt = 1; ; attempt += 1) {
       const question = this.question();
 
       if (!question) throw new Error('The view is gone');
 
       try {
-        const answer = await getColorSettings({ ...question, ...(edit ? { edit } : {}) }, signal);
+        const snapshot = stringifyStored(question);
+        const answer = await getColorSettings({ ...question, ...(edit ? { edit } : {}) }, signal, workspaceId);
 
-        return { answer, question: stringifyStored(question) };
+        return { answer, question: snapshot };
       } catch (error) {
         const next = nextStepAfter(handleAPIError(error));
 

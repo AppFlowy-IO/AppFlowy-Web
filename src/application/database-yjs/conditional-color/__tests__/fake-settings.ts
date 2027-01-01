@@ -190,6 +190,13 @@ export class FakeSettings {
 
       case 'delete':
         return { writes: [list(others)] };
+      // Group tests supply server descriptions independently of the single-rule fixture.
+      case 'duplicate':
+      case 'add_condition':
+      case 'set_operator':
+      case 'remove_condition':
+      case 'set_target_field':
+        return { writes: [] };
     }
   }
 }
