@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { listMeetingBackups, MeetingCheckpoint } from '@/application/integrations/meeting-recovery';
 import { MeetingTranscription } from '@/application/integrations/meeting-transcription';
@@ -153,6 +153,64 @@ describe('AI meeting recording attempts', () => {
       await flush();
     });
   }
+
+  it('shows a floating Stop only while the inline button is clipped and releases the microphone from there', async () => {
+    jest.mocked(listMeetingBackups).mockResolvedValue([]);
+    const original = Object.getOwnPropertyDescriptor(window, 'IntersectionObserver');
+    const disconnect = jest.fn();
+    const observe = jest.fn();
+    let notify: IntersectionObserverCallback;
+
+    Object.defineProperty(window, 'IntersectionObserver', {
+      configurable: true,
+      value: class {
+        observe = observe;
+        disconnect = disconnect;
+        constructor(callback: IntersectionObserverCallback) {
+          notify = callback;
+        }
+      },
+    });
+
+    try {
+      render(
+        <MeetingRecorderProvider workspaceId={`workspace-${workspaceSequence}`} userId='alice' enabled toView={jest.fn()}>
+          {recording()}
+        </MeetingRecorderProvider>
+      );
+      await start();
+      const label = { name: 'document.aiMeeting.stopTranscribing' };
+      const inline = screen.getByRole('button', label);
+      const floating = () => screen.queryByRole('region', { name: 'document.aiMeeting.meetingSpace' });
+      const visible = (...ratios: number[]) => act(() => {
+        const entries = ratios.map((intersectionRatio) => ({
+          target: inline, isIntersecting: intersectionRatio > 0, intersectionRatio,
+        }));
+
+        notify(entries as IntersectionObserverEntry[], {} as IntersectionObserver);
+      });
+
+      expect(observe).toHaveBeenCalledWith(inline);
+      visible(1);
+      expect(floating()).toBeNull();
+      visible(0.8, 0.2);
+      expect(floating()).not.toBeNull();
+      visible(1);
+      expect(floating()).toBeNull();
+      visible(0);
+      expect(microphone.audio.stop).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(within(floating()!).getByRole('button', label));
+        await flush();
+      });
+      expect(microphone.audio.stop).toHaveBeenCalled();
+      expect(disconnect).toHaveBeenCalled();
+      expect(floating()).toBeNull();
+    } finally {
+      if (original) Object.defineProperty(window, 'IntersectionObserver', original);
+      else Reflect.deleteProperty(window, 'IntersectionObserver');
+    }
+  });
 
   it('keeps Stop available while an active row is hidden for a permission check', async () => {
     jest.mocked(listMeetingBackups).mockResolvedValue([]);
