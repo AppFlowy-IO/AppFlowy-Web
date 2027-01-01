@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 
 import {
@@ -14,10 +14,15 @@ import { EventType, on } from '@/application/session/event';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { determineErrorType, ErrorType } from '@/application/utils/error-utils';
 
-import { requestsTaskDraft } from './meeting-task-intent';
-
 type Pending = 'loading' | 'asking' | 'checking' | 'clearing';
 type ChatError = 'unavailable' | 'failed' | 'historyChanged' | 'historyFailed';
+
+// A skill confirmation needs the same request slot as a follow-up question.
+export const MeetingChatPendingContext = createContext(false);
+
+// This hint belongs to one open conversation. Never broadcast it, persist it, or
+// reconstruct it from generated text, draft selections or previous questions.
+export const MeetingTaskDestinationContext = createContext<{ current?: string } | null>(null);
 
 function exceedsLimit(question: string) {
   return new TextEncoder().encode(question).length > 2000;
@@ -38,9 +43,12 @@ export function useMeetingChat(
     meeting_block_id: meetingBlockId,
   }), [sourceId, meetingBlockId]);
   const [history, setHistory] = useState<MeetingHistory>();
+  // Restoring private history must not discover destinations for past requests.
+  const [freshRequest, setFreshRequest] = useState<string>();
   const [draft, setDraft] = useState('');
   const [pending, setPending] = useState<Pending>();
   const [error, setError] = useState<ChatError>();
+  const lastDestination = useRef<string>();
   const active = useRef<AbortController>();
   const retry = useRef<MeetingQuestion>();
   const channel = useRef<BroadcastChannel>();
@@ -58,7 +66,9 @@ export function useMeetingChat(
   const reset = useCallback((reason?: ChatError) => {
     cancel();
     retry.current = undefined;
+    lastDestination.current = undefined;
     setHistory(undefined);
+    setFreshRequest(undefined);
     setError(reason);
     setDraft('');
   }, [cancel]);
@@ -121,7 +131,9 @@ export function useMeetingChat(
         // A clear or another device's write won the race. Never replay a request
         // against a new version without the user's review.
         retry.current = undefined;
+        lastDestination.current = undefined;
         setHistory(undefined);
+        setFreshRequest(undefined);
         setPending('loading');
         try {
           const latest = await client.history(workspaceId, scope, controller.signal);
@@ -158,9 +170,10 @@ export function useMeetingChat(
   async function submit(signal: AbortSignal, current: MeetingHistory, question: string, skill?: MeetingSkill) {
     if (!question || exceedsLimit(question)) return false;
     const previous = retry.current;
-    const body: MeetingQuestion = previous?.question === question && previous.skill === skill && previous.history_version === current.version
+    // Preserve an explicit shortcut on retry. Editing the text starts a new agent turn.
+    const body: MeetingQuestion = previous?.question === question && previous.history_version === current.version
       ? previous
-      : { ...scope, question, request_id: uuid(), history_version: current.version, skill };
+      : { ...scope, question, request_id: uuid(), history_version: current.version, ...(skill && { skill }) };
 
     retry.current = body;
     const { history_version: version, ...reply } = await client.ask(workspaceId, body, signal);
@@ -168,6 +181,7 @@ export function useMeetingChat(
     if (signal.aborted || !checkSession()) return false;
     const turn = { question, reply, request_id: body.request_id, skill: body.skill };
 
+    setFreshRequest(turn.request_id);
     setHistory({ ...current, version, turns: [...current.turns, turn].slice(-MAX_MEETING_TURNS) });
     setDraft('');
     retry.current = undefined;
@@ -176,9 +190,7 @@ export function useMeetingChat(
 
   function ask() {
     if (!history || !text || tooLong) return;
-    const skill = requestsTaskDraft(text) ? 'tasks' : undefined;
-
-    void run('asking', (signal) => submit(signal, history, text, skill));
+    void run('asking', (signal) => submit(signal, history, text));
   }
 
   function resume(question?: string, skill?: MeetingSkill) {
@@ -213,6 +225,8 @@ export function useMeetingChat(
       const empty = await client.clear(workspaceId, scope, history.version, signal);
 
       if (signal.aborted || !checkSession()) return false;
+      setFreshRequest(undefined);
+      lastDestination.current = undefined;
       setHistory(empty);
       setDraft('');
       retry.current = undefined;
@@ -245,7 +259,7 @@ export function useMeetingChat(
   }
 
   return {
-    turns: history?.turns ?? [], ready: !!history, draft, setDraft, pending, error,
+    lastDestination, freshRequest, turns: history?.turns ?? [], ready: !!history, draft, setDraft, pending, error,
     canClear: !!history && (history.turns.length > 0 || !!history.has_hidden_turns),
     tooLong, ask,
     cancel, clear, resume, authorize,

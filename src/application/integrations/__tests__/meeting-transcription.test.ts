@@ -72,6 +72,7 @@ describe('browser meeting transcription resource lifecycle', () => {
     onPartial: jest.fn(),
     onTranscript: jest.fn(),
     onError: jest.fn(),
+    onUsageStop: jest.fn(),
     onPendingDuration: jest.fn(),
   };
   let session: MeetingTranscription;
@@ -898,6 +899,25 @@ describe('browser meeting transcription resource lifecycle', () => {
     expect(api.reportMeetingDuration).toHaveBeenCalledTimes(1);
     expect(callbacks.onPendingDuration).toHaveBeenLastCalledWith(seconds, timeout);
     expect(callbacks.onError).not.toHaveBeenCalled();
+    if (action === 'stop') expect(callbacks.onUsageStop).not.toHaveBeenCalled();
+    else expect(callbacks.onUsageStop).toHaveBeenCalledWith('usageReportFailed');
+    expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
+  });
+
+  it('announces one automatic stop when a periodic report shared with Pause returns 503', async () => {
+    let refuse!: (error: unknown) => void;
+
+    api.reportMeetingDuration.mockReturnValueOnce(new Promise((_, reject) => { refuse = reject; }));
+    await session.start('microphone');
+    await jest.advanceTimersByTimeAsync(60_000);
+    session.pause();
+    refuse({ httpStatus: 503 });
+    await flush();
+    expect(microphone.audio.stop).toHaveBeenCalled();
+    expect(callbacks.onUsageStop).toHaveBeenCalledTimes(1);
+    expect(callbacks.onUsageStop).toHaveBeenCalledWith('usageReportFailed');
+    expect(callbacks.onError).not.toHaveBeenCalled();
+    expect(api.reportMeetingDuration).toHaveBeenCalledTimes(1);
     expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
   });
 
@@ -915,6 +935,7 @@ describe('browser meeting transcription resource lifecycle', () => {
     refuse(offline);
     await stopping;
     expect(callbacks.onPendingDuration).toHaveBeenLastCalledWith(63, offline);
+    expect(callbacks.onUsageStop).not.toHaveBeenCalled();
     expect(callbacks.onError).not.toHaveBeenCalled();
     expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
     expect(api.reportMeetingDuration).toHaveBeenCalledTimes(1);
@@ -930,6 +951,7 @@ describe('browser meeting transcription resource lifecycle', () => {
     await flush();
     expect(microphone.audio.stop).toHaveBeenCalled();
     expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'quotaExceeded' }), true);
+    expect(callbacks.onUsageStop).toHaveBeenCalledWith('quotaStopped');
     expect(api.reportMeetingDuration).toHaveBeenCalledTimes(2);
     expect(api.reportMeetingDuration).toHaveBeenLastCalledWith('workspace', 60);
   });

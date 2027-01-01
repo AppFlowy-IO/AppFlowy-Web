@@ -21,7 +21,7 @@ jest.mock('../MeetingDatabaseDialog', () => ({
 jest.mock('@/components/app/app.hooks', () => ({
   useAppOperations: () => ({ loadViewMeta: jest.fn() }),
   useCurrentWorkspaceId: () => 'work',
-  useAppOutline: jest.fn(() => [{ view_id: 'container', name: 'Planning' }]),
+  useAppOutline: jest.fn(() => [{ view_id: 'container', name: 'Planning', extra: { is_database_container: true } }]),
 }));
 jest.mock('@/application/integrations/meeting-filing', () => ({
   meetingDestinationForView: jest.fn(() => mockTab),
@@ -32,7 +32,7 @@ jest.mock('@/application/services/js-services/http/view-api', () => ({}));
 jest.mock('@/application/services/domains/view', () =>
   jest.requireActual('@/application/services/js-services/workspace-database-catalog')
 );
-jest.mock('@/application/view-utils', () => ({ isDatabaseContainer: () => true }));
+jest.mock('@/application/integrations/meeting-settings', () => ({}));
 jest.mock('@/components/database/dashboard/hooks/useWorkspaceDatabases', () => ({
   useWorkspaceDatabases: jest.fn(() => ({ databases: [], loading: false })),
 }));
@@ -116,6 +116,31 @@ it('offers only linked or dedicated databases in the meeting-only destination pi
   expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'container-tab', databaseId: 'container' }));
 });
 
+it('offers the saved secondary tab and rejects a fallback when that tab is locked', () => {
+  const onChange = jest.fn();
+  const options = () => (
+    <MeetingDestinationOptions purpose='move' value={mockTab} sources={{ other: 'secondary' }} onChange={onChange} />
+  );
+  const tab = { layout: ViewLayout.Grid, parent_view_id: 'folder', extra: { database_id: 'other' } };
+  const outline = (locked: boolean) => [{
+    view_id: 'folder', name: 'Roadmap', layout: ViewLayout.Grid,
+    extra: { is_database_container: true, database_id: 'other' },
+    children: [{ ...tab, view_id: 'primary' }, { ...tab, view_id: 'secondary', is_locked: locked }],
+  }] as View[];
+
+  jest.mocked(useAppOutline).mockReturnValue(outline(false));
+  jest.mocked(meetingDestinationForView).mockImplementation(
+    jest.requireActual('@/application/integrations/meeting-filing').meetingDestinationForView
+  );
+  const { rerender } = render(options());
+
+  fireEvent.click(screen.getByRole('button', { name: /Roadmap/ }));
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ databaseId: 'other', id: 'secondary' }));
+  jest.mocked(useAppOutline).mockReturnValue(outline(true));
+  rerender(options());
+  expect(screen.queryByRole('button', { name: /Roadmap/ })).toBeNull();
+});
+
 it('finds unlinked meeting containers from the catalog with collapsed and shallow outlines', () => {
   const common = { layout: ViewLayout.Grid, embedded: false, icon: null };
   const databases = ['Collapsed', 'Shallow', 'Ordinary'].map((name) => ({
@@ -133,7 +158,9 @@ it('finds unlinked meeting containers from the catalog with collapsed and shallo
     ],
   }));
 
-  jest.mocked(useAppOutline).mockReturnValue([{ view_id: 'Shallow', name: 'Shallow' }] as View[]);
+  jest.mocked(useAppOutline).mockReturnValue([
+    { view_id: 'Shallow', name: 'Shallow', extra: { is_database_container: true } },
+  ] as View[]);
   jest.mocked(useWorkspaceDatabases).mockReturnValue({ databases, loading: false, error: null });
   jest.mocked(meetingDestinationForView).mockImplementation((view) => ({
     ...mockTab,

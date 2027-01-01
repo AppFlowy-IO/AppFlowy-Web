@@ -3,7 +3,7 @@ import { getView, listWorkspaceDatabases } from '@/application/services/js-servi
 import { getMentionableUsers } from '@/application/services/js-services/http/workspace-api';
 import { MentionPersonRole, ViewLayout } from '@/application/types';
 
-import { loadTaskOptions, publishMeetingTasks, validateTaskTarget } from '../meeting-task-publish';
+import { loadTaskOptions, lookupTaskWiki, publishMeetingTasks, validateTaskTarget } from '../meeting-task-publish';
 
 jest.mock('@/application/services/js-services/http/core', () => ({
   getAxios: jest.fn(),
@@ -53,7 +53,7 @@ it('offers only writable spaces, non-meeting grids and selectable workspace memb
   ]);
   expect(await loadTaskOptions('ws', signal)).toEqual({
     parents: [{ name: 'My space', id: 'space' }],
-    databases: [{ name: 'Planning', id: 'db' }],
+    databases: [{ name: 'Planning', id: 'db', tabs: [{ id: 'view', name: 'Grid' }] }],
     members: [{ name: 'Sam', id: 'person' }],
   });
   expect(get).not.toHaveBeenCalled();
@@ -109,4 +109,107 @@ it('creates a checklist under a chosen parent without claiming to assign people'
 
   expect(await publishMeetingTasks({ ...input, tasks, destination }, signal)).toEqual({ viewId: 'page' });
   expect(post).toHaveBeenCalledWith(path, expect.objectContaining({ destination }), expect.anything());
+});
+
+
+it('uses one private workspace lookup with bounded terms and visible tab IDs only', async () => {
+  const databases = [
+    { id: 'db-1', name: 'Atlas tasks', tabs: [{ id: 'tab-1', name: 'Grid' }] },
+    { id: 'db-2', name: 'Phoenix tasks', tabs: [{ id: 'tab-2', name: 'Grid' }] },
+  ];
+
+  post.mockResolvedValueOnce({ scope: 'workspace', pages: [
+    { page_id: 'tab-1', title: 'Grid', claims: [], claims_truncated: false },
+    { page_id: 'tab-2', title: 'Grid', claims: [], claims_truncated: false },
+  ] });
+  const topic = { title: 'Atlas planning', tasks: ['Publish notes'], sourceId: 'private-row' };
+
+  expect(await lookupTaskWiki('ws', topic, databases, signal)).toEqual({ databaseId: 'db-1', reason: 'topic' });
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledWith('/api/workspace/ws/wiki/workspace/lookup', {
+    page_ids: ['tab-1', 'tab-2'], terms: expect.arrayContaining(['atlas']),
+  }, expect.objectContaining({ signal, skipResponseCache: true }));
+  expect(JSON.stringify(post.mock.calls[0][1])).not.toMatch(/db-1|private-row|Publish notes/);
+});
+
+it.each([
+  [['b'], { databaseId: 'b', reason: 'topic', preflighted: true }],
+  [['a', 'b'], 'choose'], [['absent'], 'choose'], [[], 'choose'], [null, 'choose'],
+])('preflights tied matches in one read and only suggests a unique eligible target %j', async (eligible, expected) => {
+  const databases = ['a', 'b'].map((id) => ({
+    id, name: 'Atlas tasks ' + id, tabs: [{ id: 'tab-' + id, name: 'Grid' }],
+  }));
+  const pages = databases.map((db) => ({
+    page_id: db.tabs[0].id, title: 'Grid', claims: [], claims_truncated: false,
+  }));
+
+  post.mockResolvedValueOnce({ scope: 'workspace', pages });
+  if (eligible) post.mockResolvedValueOnce(eligible);
+  else post.mockRejectedValueOnce(new Error('timeout'));
+  const topic = { title: 'Atlas planning', tasks: [], sourceId: 'row' };
+
+  expect(await lookupTaskWiki('ws', topic, databases, signal)).toEqual(expected);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenLastCalledWith(path + '/preflight', { databaseIds: ['a', 'b'] },
+    expect.objectContaining({ signal, skipResponseCache: true }));
+  expect(get).toHaveBeenCalledTimes(Array.isArray(eligible) && eligible.length === 2 ? 1 : 0);
+});
+
+const linked = { page_id: 'tab-a', title: 'Grid', claims: [], claims_truncated: false };
+const grids = ['a', 'b'].map((id) => ({
+  id, name: 'Atlas tasks ' + id, parentId: 'home', tabs: [{ id: 'tab-' + id, name: 'Grid' }],
+}));
+const atlas = { title: 'Atlas planning', tasks: [], sourceId: 'row', privateParentId: 'home' };
+
+it('uses only a matching personal tab in the verified private location, without opening individual pages', async () => {
+  post.mockResolvedValueOnce({ scope: 'workspace', pages: [] });
+  get.mockResolvedValueOnce({ scope: 'personal', pages: [linked] });
+  expect(await lookupTaskWiki('ws', atlas, grids, signal)).toEqual({ databaseId: 'a', reason: 'personal' });
+  expect(get).toHaveBeenCalledWith('/api/workspace/ws/wiki/personal', expect.objectContaining({
+    params: { limit: 50 }, signal, skipResponseCache: true,
+  }));
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(post.mock.calls[0][1])).not.toContain('privateParentId');
+});
+
+it.each([
+  { scope: 'workspace', pages: [linked] },
+  { scope: 'personal', pages: [linked], next_cursor: 'partial' },
+  { scope: 'personal', pages: [linked, { ...linked, page_id: 'tab-b' }] },
+  { scope: 'personal', pages: [{ ...linked, title: 'Renamed' }] },
+  { scope: 'personal', pages: [{ ...linked, page_id: 'row' }] },
+  { scope: 'personal', pages: [{ ...linked, is_meeting_source: true }] },
+  null,
+])('does not rely on incomplete, stale or ambiguous personal context %j', async (wiki) => {
+  post.mockResolvedValueOnce({ scope: 'workspace', pages: [] });
+  if (wiki) get.mockResolvedValueOnce(wiki);
+  else get.mockRejectedValueOnce(new Error('personal unavailable'));
+  expect(await lookupTaskWiki('ws', atlas, grids, signal)).toBe('choose');
+});
+
+it('uses a personal link only among eligible tied candidates and never sends it to shared discovery', async () => {
+  const pages = [linked, { ...linked, page_id: 'tab-b' }];
+
+  post.mockResolvedValueOnce({ scope: 'workspace', pages }).mockResolvedValueOnce(['b', 'a']);
+  get.mockResolvedValueOnce({ scope: 'personal', pages: [linked] });
+  expect(await lookupTaskWiki('ws', atlas, grids, signal))
+    .toEqual({ databaseId: 'a', reason: 'personal', preflighted: true });
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(get).toHaveBeenCalledTimes(1);
+});
+
+it('never reads personal context just because there is one database, or to bypass missing shared guidance', async () => {
+  post.mockResolvedValueOnce({ scope: 'workspace', pages: [] });
+  expect(await lookupTaskWiki('ws', { ...atlas, privateParentId: 'elsewhere' }, grids, signal)).toBe('choose');
+  post.mockResolvedValueOnce({ scope: 'workspace', pages: [{ ...linked, page_id: 'guide', claims: [{
+    kind: 'decision', text: 'Atlas tasks are tracked in Another backlog.', cited_blocks: ['block'],
+    source_complete: true, source_revision: 'a92891cc-fb49-42f1-bafc-8d982ebc7d1d',
+  }] }] });
+  expect(await lookupTaskWiki('ws', atlas, grids, signal)).toBe('choose');
+  expect(get).not.toHaveBeenCalled();
+});
+
+it('rejects a receipt naming a different database', async () => {
+  post.mockResolvedValueOnce({ databaseId: 'other', viewId: 'view', rowIds: ['id'] });
+  await expect(publishMeetingTasks(input, signal)).rejects.toThrow('Incomplete');
 });

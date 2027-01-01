@@ -1,9 +1,12 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { MeetingChatAnswer } from '@/application/services/js-services/http/meeting-chat-api';
+import { type MeetingChatAnswer, meetingOutcome } from '@/application/services/js-services/http/meeting-chat-api';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
+import type { MentionSearchContext } from '@/application/types';
+import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import { TemplateChoiceField, TemplateSelect } from '@/components/database/components/template/TemplateChoices';
+import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
@@ -12,9 +15,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
 import { formatTimestamp } from './ai-meeting.utils';
-import { reviewedTasks, suggestedMember, type TaskLine, taskLines } from './meeting-task-review';
+import { isTaskCitation, reviewedTasks, suggestedMember, type TaskLine, taskLines } from './meeting-task-review';
+import { planTaskDestination, taskParentPath, type TaskPlan } from './meeting-task-suggestion';
 import { TaskDatabasePicker } from './TaskDatabasePicker';
 import { TaskParentPicker } from './TaskParentPicker';
+import { MeetingChatPendingContext, MeetingTaskDestinationContext } from './useMeetingChat';
 
 import type { TaskDestination, TaskOptions, TaskTarget } from './meeting-task-publish';
 
@@ -30,6 +35,12 @@ interface Props {
   requestId: string;
   reply: MeetingChatAnswer;
   draft: string;
+  inline?: {
+    question: string;
+    title: string;
+    meetingContext?: MentionSearchContext;
+    reviewDraft: (edited?: string) => void;
+  };
   authorize: () => Promise<boolean>;
   onCreated: (result: CreatedFollowUp) => void;
 }
@@ -37,6 +48,13 @@ interface Props {
 const NEW = 'new';
 const DOCUMENT = 'document';
 const key = 'document.aiMeeting.databaseTasks';
+const reasonKey = {
+  personal: 'personalMatch',
+  previous: 'sameChat',
+  topic: 'wikiTopic',
+  location: 'wikiLocation',
+  guidance: 'wikiGuidance',
+} as const;
 
 // Editing one title must not rebuild every other assignee menu in the review.
 const TaskFields = memo(function TaskFields({ line, options, reply, updateLine, disabled, document }: {
@@ -57,7 +75,7 @@ const TaskFields = memo(function TaskFields({ line, options, reply, updateLine, 
       source.speaker?.name || (line.sourceBlockId === source.block_id ? line.speaker : undefined),
       formatTimestamp(source.speaker?.start_seconds ?? undefined),
     ].filter(Boolean).join(' · '),
-  })).filter((_, i) => reply.sources[i].meeting_section === 'transcript');
+  })).filter((_, i) => isTaskCitation(reply.sources[i]));
   const reference = references.find((item) => item.value === line.sourceBlockId);
   const title = t(`${key}.include`, { number: line.index + 1 });
 
@@ -108,7 +126,7 @@ const TaskFields = memo(function TaskFields({ line, options, reply, updateLine, 
               {t(`${key}.assign`, { name: suggestion.name })}
             </Button>
           )}
-          {reply.sources.length > 1 && line.chooseSource && (
+          {line.chooseSource && (
             <TemplateSelect
               label={t(`${key}.source`)}
               testId={`task-source-${line.index}`}
@@ -145,7 +163,74 @@ function useValidatedTarget(workspaceId: string, databaseId: string) {
   return result?.id === databaseId ? result.valid : undefined;
 }
 
-function TaskForm({ scope, options, onBusy }: {
+function databaseChoices(databases: TaskTarget[]) {
+  const names = new Set<string>();
+  const duplicates = new Set<string>();
+  const normalize = (name: string) => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+
+  for (const { name } of databases) {
+    const key = normalize(name);
+
+    if (names.has(key)) duplicates.add(key);
+    names.add(key);
+  }
+
+  return databases.map(({ id, name }) => ({
+    value: id, label: duplicates.has(normalize(name)) ? name + ' · ' + id.slice(0, 8) : name,
+  }));
+}
+
+function useFieldOptions({ inline, workspaceId }: Props, options: TaskOptions, enabled: boolean) {
+  const [members, setMembers] = useState(inline ? undefined : options.members);
+  const [memberError, setMemberError] = useState(false);
+  const needsMembers = enabled && !members;
+
+  useEffect(() => {
+    if (!needsMembers) return;
+    const abort = new AbortController();
+
+    setMemberError(false);
+    void import('./meeting-task-publish')
+      .then(({ loadTaskMembers }) => loadTaskMembers(workspaceId, abort.signal))
+      .then((people) => {
+        if (!abort.signal.aborted) setMembers(people);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setMemberError(true);
+      });
+
+    return () => abort.abort();
+  }, [needsMembers, workspaceId]);
+
+  const fieldOptions = useMemo(() => members ? { ...options, members } : options, [members, options]);
+
+  return { fieldOptions, loadingMembers: needsMembers && !memberError, memberError: needsMembers && memberError };
+}
+
+function TaskPreview({ lines, options, document }: { lines: TaskLine[]; options: TaskOptions; document: boolean }) {
+  const { t } = useTranslation();
+
+  return (
+    <ul className='space-y-1'>
+      {lines.filter((line) => line.included).map((line) => {
+        const member = options.members.find((person) => person.id === line.assigneeId);
+        const owner = member?.email || member?.name || t(`${key}.unassigned`);
+
+        return (
+          <li key={line.index} className='break-words text-sm'>
+            {line.title}
+            <span className='block text-xs text-text-secondary'>
+              {[!document && owner, line.dueDate].filter(Boolean).join(' · ')}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function TaskForm({ scope, options, initial, onBusy }: {
+  initial: TaskPlan;
   scope: Props;
   options: TaskOptions;
   onBusy: (busy: boolean) => void;
@@ -157,8 +242,17 @@ function TaskForm({ scope, options, onBusy }: {
   const updateLine = useCallback((index: number, patch: Partial<TaskLine>) => {
     setLines((current) => current.map((line) => line.index === index ? { ...line, ...patch } : line));
   }, []);
-  const [target, setTarget] = useState('');
-  const [path, setPath] = useState<TaskTarget[]>([]);
+  const { inline } = scope;
+  const isInline = !!inline;
+  const [target, setTarget] = useState(() =>
+    (initial.value === NEW || initial.value === DOCUMENT) && !options.parents.length ? '' : initial.value
+  );
+  const [declined, setDeclined] = useState(false);
+  const [editing, setEditing] = useState(!inline);
+
+  const panel = useRef<HTMLDivElement>(null);
+  const [path, setPath] = useState<TaskTarget[]>(() => inline && (target === NEW || target === DOCUMENT)
+    ? taskParentPath(inline.question, options) : []);
   const parentId = path[path.length - 1]?.id;
   const [databaseName, setDatabaseName] = useState<string>(() => t(`${key}.defaultName`));
   const [documentName, setDocumentName] = useState<string>(() => t(`${key}.defaultDocumentName`));
@@ -168,25 +262,41 @@ function TaskForm({ scope, options, onBusy }: {
   const [phase, setPhase] = useState<'edit' | 'busy' | 'failed' | 'access'>('edit');
   const publishing = useRef<AbortController>();
   const existing = createsPage ? '' : target;
-  const validTarget = useValidatedTarget(workspaceId, existing);
+  // A batch winner already passed the same live checks. Changing destination
+  // invalidates this one-time result, even if the reviewer later switches back.
+  const [checked, setChecked] = useState(initial.preflighted ? initial.value : '');
+  const validated = useValidatedTarget(workspaceId, existing === checked ? '' : existing);
+  const validTarget = existing && existing === checked ? true : validated;
   const tasks = reviewedTasks(lines, isDocument ? 'document' : 'database');
   const ready = createsPage ? !!parentId && !!name.trim() : validTarget;
   const busy = phase === 'busy';
+  const chatPending = useContext(MeetingChatPendingContext);
+  const lastDestination = useContext(MeetingTaskDestinationContext);
   const locked = busy || phase === 'failed';
-  const choices = [
+  const choices = useMemo(() => [
     { value: '', label: t(`${key}.choose`) },
     ...(options.parents.length ? [
       { value: NEW, label: t(`${key}.create`) },
       { value: DOCUMENT, label: t(`${key}.document`) },
     ] : []),
-    ...options.databases.map((database) => ({ value: database.id, label: database.name })),
-  ];
+    ...databaseChoices(options.databases),
+  ], [options, t]);
+
+  const suggested = inline && validTarget && target === initial.value && initial.reason;
+  const destinationLabel = !inline ? undefined : suggested
+    ? t(suggested === 'named' ? `${key}.named` : `${key}.suggested`)
+    : !target ? t(`${key}.where`) : undefined;
+  const { fieldOptions, loadingMembers, memberError } = useFieldOptions(scope, options, editing && !isDocument);
+
+  useEffect(() => {
+    if (isInline && !editing && !declined) panel.current?.parentElement?.scrollIntoView?.({ block: 'nearest' });
+  }, [isInline, editing, createsPage, parentId, validTarget, declined]);
 
   // Dismissal, permission loss and switching meetings must also stop deferred submissions.
   useLayoutEffect(() => () => publishing.current?.abort(), []);
 
   async function submit() {
-    if (!tasks || !ready || publishing.current) return;
+    if (!tasks || !ready || declined || chatPending || publishing.current) return;
     const abort = new AbortController();
 
     publishing.current = abort;
@@ -220,8 +330,13 @@ function TaskForm({ scope, options, onBusy }: {
       }, abort.signal);
 
       if (abort.signal.aborted) return;
-      if (isTokenSessionCurrent(session)) onCreated({ viewId: result.viewId, document: isDocument });
-      else setPhase('access');
+      if (!isTokenSessionCurrent(session)) {
+        setPhase('access');
+        return;
+      }
+
+      if (lastDestination && !isDocument) lastDestination.current = result.databaseId;
+      onCreated({ viewId: result.viewId, document: isDocument });
     } catch {
       // A timeout can follow a committed write. Preserve the original task indices and
       // freeze the destination and payload for an idempotent retry of this request.
@@ -232,10 +347,50 @@ function TaskForm({ scope, options, onBusy }: {
     }
   }
 
+  if (declined) {
+    return (
+      <div className='flex flex-wrap items-center gap-2'>
+        <Button type='button' size='sm' variant='outline' onClick={() => setDeclined(false)}>
+          {t(`${key}.publish`)}
+        </Button>
+        <Button type='button' size='sm' variant='ghost' onClick={reviewNotes}>
+          {t('document.aiMeeting.skills.addTasks')}
+        </Button>
+      </div>
+    );
+  }
+
+  const label = choices.find((item) => item.value === target)?.label;
+  const question = !ready || !tasks ? undefined : createsPage
+    ? t(isDocument ? `${key}.confirmDocument` : `${key}.confirmNew`, {
+      name: name.trim(), parent: path.map((item) => item.name || t('untitled')).join(' / '),
+    })
+    : t(`${key}.confirmAdd`, { name: label });
+  const rationale = suggested && suggested !== 'named' && suggested !== 'suggested' &&
+    t(`${key}.${reasonKey[suggested]}`);
+  const confirmLabel = inline
+    ? t(createsPage ? `${key}.confirmCreate` : `${key}.confirmAction`)
+    : t(isDocument ? `${key}.createDocument` : `${key}.createTasks`);
+  const confirm = (
+    <Button type='button' size={inline ? 'sm' : 'default'} loading={busy}
+      disabled={!ready || !tasks || loadingMembers || chatPending} onClick={() => void submit()}>
+      {busy ? t(`${key}.publishing`) : phase === 'failed' ? t(`${key}.retry`) : confirmLabel}
+    </Button>
+  );
+
+  function reviewNotes() {
+    const changed = lines.some((line) => !line.included || line.title !== reply.tasks?.[line.index]?.title);
+
+    inline?.reviewDraft(changed ? lines.filter((line) => line.included).map((line) => line.title).join('\n') : undefined);
+  }
+
   return (
     <>
-      <div className='min-h-0 space-y-3 overflow-y-auto overscroll-contain px-1'>
-        <TaskDatabasePicker choices={choices} disabled={locked} value={target} onChange={setTarget} />
+      <div ref={panel} className={inline ? 'space-y-2' : 'min-h-0 space-y-3 overflow-y-auto overscroll-contain px-1'}>
+        <TaskDatabasePicker
+          choices={choices} disabled={locked} value={target} label={destinationLabel}
+          onChange={(value) => { setChecked(''); setTarget(value); }}
+        />
         {createsPage ? (
           <>
             {isDocument && <p className='text-xs text-text-secondary'>{t(`${key}.documentHint`)}</p>}
@@ -259,77 +414,149 @@ function TaskForm({ scope, options, onBusy }: {
           </>
         ) : existing && validTarget === false ? (
           <p role='alert' className='text-xs text-text-error'>{t(`${key}.invalidTarget`)}</p>
-        ) : (
+        ) : inline && (!existing || validTarget) ? null : (
           <p className='text-xs text-text-secondary'>
             {t(existing && validTarget === undefined ? `${key}.checking` : `${key}.compatible`)}
           </p>
         )}
-        {lines.map((line) => (
+        {memberError && <p role='alert' className='text-xs text-text-error'>{t(`${key}.membersFailed`)}</p>}
+        {loadingMembers ? (
+          <p role='status' className='text-xs text-text-secondary'>{t(`${key}.loading`)}</p>
+        ) : editing ? lines.map((line) => (
           <TaskFields
             key={line.index}
             line={line}
             document={isDocument}
             reply={reply}
-            options={options}
+            options={fieldOptions}
             disabled={locked}
             updateLine={updateLine}
           />
-        ))}
+        )) : (
+          <TaskPreview lines={lines} options={fieldOptions} document={isDocument} />
+        )}
+        {rationale && <p className='text-xs text-text-secondary'>{rationale}</p>}
+        {inline && <p className='text-xs text-text-secondary'>{t(`${key}.shared`)}</p>}
       </div>
       {!tasks && <p role='status' className='text-xs text-text-secondary'>{t(isDocument ? `${key}.documentLimit` : `${key}.limit`)}</p>}
       {(phase === 'failed' || phase === 'access') && (
         <p role='alert' className='pt-2 text-sm text-text-error'>{t(phase === 'failed' ? `${key}.failed` : `${key}.access`)}</p>
       )}
-      <DialogFooter>
-        <DialogClose asChild>
-          <Button type='button' variant='outline' disabled={busy}>
-            {t('button.cancel')}
+      {question && (
+        <p className='break-words text-sm font-medium' aria-live='polite'>{question}</p>
+      )}
+      {inline ? (
+        <div className='flex flex-wrap items-center justify-end gap-2'>
+          {question ? (
+            <Button size='sm' type='button' variant='ghost' disabled={locked} onClick={() => setDeclined(true)}>
+              {t(`${key}.decline`)}
+            </Button>
+          ) : (
+            <Button size='sm' type='button' variant='ghost' disabled={locked} onClick={reviewNotes}>
+              {t('document.aiMeeting.skills.addTasks')}
+            </Button>
+          )}
+          <Button size='sm' type='button' variant='outline' disabled={locked} aria-expanded={editing}
+            onClick={() => setEditing((current) => !current)}>
+            {t(editing ? `${key}.closeEditor` : `${key}.editTasks`)}
           </Button>
-        </DialogClose>
-        <Button type='button' loading={busy} disabled={!ready || !tasks} onClick={() => void submit()}>
-          {t(busy ? `${key}.publishing` : phase === 'failed' ? `${key}.retry` :
-            isDocument ? `${key}.createDocument` : `${key}.createTasks`)}
-        </Button>
-      </DialogFooter>
+          {confirm}
+        </div>
+      ) : (
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button type='button' variant='outline' disabled={busy}>
+              {t('button.cancel')}
+            </Button>
+          </DialogClose>
+          {confirm}
+        </DialogFooter>
+      )}
     </>
   );
 }
 
-function TaskDialogContent({ scope, onBusy }: { scope: Props; onBusy: (busy: boolean) => void }) {
+function TaskContent({ scope, onBusy }: { scope: Props; onBusy: (busy: boolean) => void }) {
   const { t } = useTranslation();
-  const [options, setOptions] = useState<TaskOptions>();
+  const [loaded, setLoaded] = useState<{ options: TaskOptions; initial: TaskPlan }>();
+  const lastDestination = useContext(MeetingTaskDestinationContext);
+  const readOutline = useContext(AppOutlineReaderContext);
+  const user = useCurrentUserOptional();
+  // Each keyed review captures the request once. Typing, editing or unrelated renders must
+  // never re-run discovery or replace a destination the user has already selected.
+  const outcome = meetingOutcome(scope.reply);
+  const [request] = useState(() => scope.inline && {
+    hint: outcome?.kind === 'proposal' && outcome.skill === 'tasks' ? outcome : undefined,
+    question: scope.inline.question,
+    previous: lastDestination?.current,
+    home: {
+      sourceId: scope.sourceId,
+      userUid: user?.attributionUid === undefined ? user?.uid : user.attributionUid ?? undefined,
+      rowId: scope.inline.meetingContext?.row_id,
+      databaseId: scope.inline.meetingContext?.database_id,
+      databaseViewId: scope.inline.meetingContext?.database_view_id,
+      outline: readOutline?.(),
+    },
+    topic: {
+      title: scope.inline.title,
+      tasks: scope.reply.tasks?.map((task) => task.title) ?? [],
+      sourceId: scope.sourceId,
+    },
+  });
   const [attempt, setAttempt] = useState(0);
-  const [failed, setFailed] = useState(false);
+  const [phase, setPhase] = useState<'loading' | 'wiki' | 'failed'>('loading');
 
   useEffect(() => {
     const abort = new AbortController();
+    const { signal } = abort;
 
-    setFailed(false);
+    setPhase('loading');
     void import('./meeting-task-publish')
-      .then(({ loadTaskOptions }) => loadTaskOptions(scope.workspaceId, abort.signal))
-      .then((loaded) => {
-        if (!abort.signal.aborted) setOptions(loaded);
+      .then(({ loadTaskOptions }) => loadTaskOptions(scope.workspaceId, signal, !request, request?.home))
+      .then(async (options) => {
+        if (signal.aborted) return;
+        const initial = request
+          ? await planTaskDestination(scope.workspaceId, options.databases, request, signal, () => setPhase('wiki'),
+            options.privatePath?.[options.privatePath.length - 1]?.id)
+          : { value: '' };
+
+        if (!signal.aborted) setLoaded({ options, initial });
       })
       .catch(() => {
-        if (!abort.signal.aborted) setFailed(true);
+        if (!signal.aborted) setPhase('failed');
       });
 
     return () => abort.abort();
-  }, [scope.workspaceId, attempt]);
+  }, [scope.workspaceId, attempt, request]);
 
-  if (failed) {
+  const failed = phase === 'failed';
+  const options = loaded?.options;
+
+  if (failed || (options && !options.parents.length && !options.databases.length)) {
     return (
       <div className='space-y-2'>
-        <p role='alert' className='text-sm text-text-error'>{t(`${key}.loadError`)}</p>
-        <Button type='button' size='sm' variant='outline' onClick={() => setAttempt((n) => n + 1)}>{t(`${key}.retry`)}</Button>
+        <p role={failed ? 'alert' : 'status'} className={failed ? 'text-sm text-text-error' : undefined}>
+          {t(failed ? `${key}.loadError` : `${key}.empty`)}
+        </p>
+        {failed && (
+          <Button type='button' size='sm' variant='outline' onClick={() => setAttempt((n) => n + 1)}>
+            {t(`${key}.retry`)}
+          </Button>
+        )}
+        {scope.inline && (
+          <Button type='button' size='sm' variant='ghost' onClick={() => scope.inline?.reviewDraft()}>
+            {t('document.aiMeeting.skills.addTasks')}
+          </Button>
+        )}
       </div>
     );
   }
 
-  if (!options) return <p role='status'>{t(`${key}.loading`)}</p>;
-  if (!options.parents.length && !options.databases.length) return <p role='status'>{t(`${key}.empty`)}</p>;
+  if (!loaded) {
+    return <p role='status'>{t(phase === 'wiki' ? `${key}.wikiChecking` : request ? `${key}.loadingTargets` : `${key}.loading`)}</p>;
+  }
 
-  return <TaskForm scope={scope} options={options} onBusy={onBusy} />;
+  return <TaskForm scope={scope} {...loaded} onBusy={onBusy} />;
 }
 
 export function MeetingDatabaseTasks(props: Props) {
@@ -338,7 +565,15 @@ export function MeetingDatabaseTasks(props: Props) {
   const [busy, setBusy] = useState(false);
 
   // Shared follow-ups require verified transcript evidence, even on pre-structured history.
-  if (!props.reply.complete || !props.reply.sources.some((source) => source.meeting_section === 'transcript')) return null;
+  if (!props.reply.complete || !props.reply.sources.some(isTaskCitation)) return null;
+
+  if (props.inline) {
+    return (
+      <div className='min-w-0 space-y-2 rounded-400 border border-border-primary p-3 text-sm'>
+        <TaskContent scope={props} onBusy={setBusy} />
+      </div>
+    );
+  }
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
@@ -353,7 +588,7 @@ export function MeetingDatabaseTasks(props: Props) {
           <DialogTitle className='pr-8'>{t(`${key}.publish`)}</DialogTitle>
           <DialogDescription>{t(`${key}.visibility`)}</DialogDescription>
         </DialogHeader>
-        <TaskDialogContent scope={props} onBusy={setBusy} />
+        <TaskContent scope={props} onBusy={setBusy} />
       </DialogContent>
     </Dialog>
   );

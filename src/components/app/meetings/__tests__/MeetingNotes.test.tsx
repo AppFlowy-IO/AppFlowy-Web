@@ -6,6 +6,8 @@ import {
 } from '@/application/integrations/meeting-settings';
 import { type MeetingMatches, searchMeetingRows } from '@/application/services/domains/search';
 import { moveDatabaseRow } from '@/application/services/js-services/http/move-database-row-api';
+import { waitForDrain } from '@/application/sync-outbox';
+import { AccessLevel, Types, ViewLayout } from '@/application/types';
 import { notify } from '@/components/_shared/notify';
 import * as gridFrames from '@/components/database/components/grid/GridFrames';
 import type { RowPeekOrder } from '@/components/database/row-peek/RowPeekOrder';
@@ -19,6 +21,7 @@ const mockUpdate = jest.fn();
 const mockCreate = jest.fn();
 const mockToView = jest.fn();
 const mockPrepare = jest.fn();
+const mockLoadViewMeta = jest.fn();
 const mockRefreshMove = jest.fn();
 let mockWritable = false;
 let mockFailed = false;
@@ -39,7 +42,19 @@ jest.mock('@/components/app/hooks/useServerInfo', () => ({
 jest.mock('@/components/app/hooks/useMeetingDatabaseCreation', () => ({
   useMeetingDatabaseCreation: () => ({ enabled: true }),
 }));
-jest.mock('@/components/app/app.hooks', () => ({ useAppOperations: () => ({ toView: mockToView }) }));
+jest.mock('@/components/app/app.hooks', () => ({
+  useAppOperations: () => ({ toView: mockToView, loadViewMeta: mockLoadViewMeta }),
+}));
+jest.mock('@/application/row-document/lifecycle', () => ({ rowDocumentIdFromRowId: () => 'doc' }));
+jest.mock('@/application/sync-outbox', () => ({ waitForDrain: jest.fn() }));
+jest.mock('@/application/services/domains', () => ({
+  AccessService: {
+    getObjectPermission: async (_workspace: string, id: string) => ({
+      object_id: id, collab_type: Types.Database, governing_view_id: id, access_level: AccessLevel.ReadAndWrite,
+      can_read: true, can_write: true, can_comment: true, can_share: false,
+    }),
+  },
+}));
 jest.mock('@/components/database/row-peek/RowPeekLayout', () => ({
   ...jest.requireActual('@/components/database/row-peek/RowPeekLayout'),
   useRowPeekLayout: () => ({ owner: Symbol('row'), prepareNavigation: mockPrepare }),
@@ -98,6 +113,11 @@ jest.mock('@/components/_shared/notify', () => ({ notify: { error: jest.fn(), wa
 
 const view = () => <MeetingNotes workspaceId='workspace' busy={false} onCreate={mockCreate} />;
 
+const sourceView = (id: string) => ({
+  view_id: id, name: 'Roadmap', layout: ViewLayout.Grid, parent_view_id: id === 'tab' ? 'folder' : 'workspace',
+  extra: { database_id: 'db', is_database_container: id === 'folder' },
+});
+
 const originalResizeObserver = global.ResizeObserver;
 
 beforeAll(() => {
@@ -120,6 +140,8 @@ afterAll(() => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockPrepare.mockResolvedValue(true);
+  jest.mocked(waitForDrain).mockResolvedValue(true);
+  mockLoadViewMeta.mockImplementation(async (id: string) => sourceView(id));
   mockWritable = false;
   mockFailed = false;
   mockSupported = true;
@@ -304,6 +326,35 @@ it('moves only after a draft saves, leaves the current database alone and never 
   expect(notify.warning).not.toHaveBeenCalled();
 });
 
+it('waits for the committed draft to sync and leaves the source mounted if draining fails', async () => {
+  mockWritable = true;
+  let finish!: (drained: boolean) => void;
+
+  jest.mocked(waitForDrain).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  render(view());
+  await chooseDatabase();
+  expect(waitForDrain).toHaveBeenCalledWith(['db', 'row', 'doc', 'target']);
+  expect(mockPrepare.mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(waitForDrain).mock.invocationCallOrder[0]);
+  expect(moveDatabaseRow).not.toHaveBeenCalled();
+  await act(async () => finish(false));
+  expect(notify.error).toHaveBeenCalledWith('meetings.moveError');
+  expect(mockRefreshMove).not.toHaveBeenCalled();
+  expect(mockUpdate).not.toHaveBeenCalled();
+  expect(moveDatabaseRow).not.toHaveBeenCalled();
+});
+
+it.each(['tab', 'folder'])('checks the authoritative source %s lock after pending edits drain', async (locked) => {
+  mockWritable = true;
+  mockLoadViewMeta.mockImplementation(async (id: string) => ({ ...sourceView(id), is_locked: id === locked }));
+  render(view());
+  await chooseDatabase();
+  expect(mockLoadViewMeta).toHaveBeenCalledWith(locked, undefined, { authoritative: true, metadataOnly: true });
+  expect(mockLoadViewMeta.mock.invocationCallOrder[0]).toBeGreaterThan(jest.mocked(waitForDrain).mock.invocationCallOrder[0]);
+  expect(moveDatabaseRow).not.toHaveBeenCalled();
+  expect(mockRefreshMove).not.toHaveBeenCalled();
+  expect(notify.error).toHaveBeenCalledWith('meetings.moveError');
+});
+
 it('links and refreshes the destination with one warning when Cloud skips two-way relations', async () => {
   mockWritable = true;
   jest.mocked(moveDatabaseRow).mockResolvedValueOnce({
@@ -436,7 +487,7 @@ it.each(['local', 'paged'])('shows 128 meetings from four sources exactly once a
         hasMore ? ordered.slice(0, 100) : rows, snapshot, '', 'en', new Date(2027, 0, 16), 'Today', 'Yesterday'
       )}
       paging={mode === 'paged'
-        ? { more: loading ? undefined : more, loadedRows: hasMore ? 100 : rows.length, hasMore, loadingMore: loading }
+        ? { more: loading ? undefined : more, grouping: false, hasMore, loadingMore: loading }
         : undefined}
       sources={sources}
       snapshot={snapshot}
@@ -521,9 +572,9 @@ it('fills a short viewport and rechecks after collapse without spinning or auto-
     rowId: '1', databaseId: 'db', viewId: 'tab', title: 'Note',
     attendees: [], filedIn: 'Roadmap', createdTime: 1, canTrash: false,
   };
-  const table = (canLoadMore: boolean, loadedRows = 1) => (
+  const table = (canLoadMore: boolean, grouping = false) => (
     <MeetingTable
-      paging={{ more: canLoadMore ? more : undefined, loadedRows, hasMore: true, loadingMore: false }}
+      paging={{ more: canLoadMore ? more : undefined, grouping, hasMore: true, loadingMore: false }}
       groups={[{ id: 'new', label: 'New', rank: 1, rows: [row] }]}
       sources={[]}
       snapshot={{ sources: {}, settings: { columns: ['title'] }, widths: {}, filters: {} }}
@@ -542,7 +593,7 @@ it('fills a short viewport and rechecks after collapse without spinning or auto-
   expect(more).not.toHaveBeenCalled();
   expect(screen.queryByRole('progressbar')).toBeNull();
   // A new response arrived, but its second row is still being grouped off-thread.
-  rerender(table(true, 2));
+  rerender(table(true, true));
   fireEvent.scroll(scroller);
   expect(more).not.toHaveBeenCalled();
   rerender(table(true));

@@ -13,6 +13,7 @@ import {
   type MeetingAudioSource,
   MeetingRecordingError,
   MeetingTranscription,
+  type MeetingUsageStop,
   type TranscriptionState,
 } from '@/application/integrations/meeting-transcription';
 import { submitMeetingUsage, usageReportOutcome } from '@/application/integrations/meeting-usage';
@@ -63,6 +64,7 @@ function persistUsage(editor: YjsEditor, blockId: string, seconds: number, failu
 
 interface Snapshot {
   active?: ActiveRecording;
+  usageStop?: MeetingUsageStop;
   error?: { target: MeetingTarget; failure: unknown; interruptedSessionId?: string };
   backups: MeetingBackup[];
   attached?: boolean;
@@ -226,6 +228,10 @@ export class MeetingRecorder {
 
   dismissInterruption(id: string) {
     if (this.snapshot.error?.interruptedSessionId === id) this.publish({ error: undefined });
+  }
+
+  dismissUsageStop() {
+    this.publish({ usageStop: undefined });
   }
 
   attach() {
@@ -601,6 +607,10 @@ export class MeetingRecorder {
         if (!recoverable) interrupted = true;
         fail(failure, started && !recoverable ? id : undefined);
       },
+      onUsageStop: (usageStop) => {
+        // Capture can stop early even when every audio frame was acknowledged.
+        if (current() && !lost) this.publish({ usageStop });
+      },
       onPendingDuration: (seconds, failure) => {
         if (!current() || lost) return;
         const data = read();
@@ -618,6 +628,7 @@ export class MeetingRecorder {
     doc?.on('afterTransaction', checkOwnership);
     this.publish({
       active: { ...target, session, inputIssue, state: 'starting' },
+      usageStop: undefined,
       error: undefined,
     });
     try {

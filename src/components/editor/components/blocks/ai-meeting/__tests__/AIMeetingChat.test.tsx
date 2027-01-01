@@ -3,9 +3,11 @@ import { createRef, type ComponentProps } from 'react';
 
 import translations from '@/@types/translations/en.json';
 import type { MeetingChatAnswer, MeetingChatClient } from '@/application/services/js-services/http/meeting-chat-api';
+import type { YjsEditor } from '@/application/slate-yjs';
 import { MeetingChatPeekProvider, useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
 
 import { AIMeetingChat, type AIMeetingChatHandle } from '../AIMeetingChat';
+import { MeetingSkillActions } from '../MeetingSkillActions';
 
 const mockT = (key: string) => key.split('.').reduce<unknown>(
   (current, part) => (current as Record<string, unknown>)?.[part], translations
@@ -14,6 +16,13 @@ const mockT = (key: string) => key.split('.').reduce<unknown>(
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
 
 jest.mock('@/components/main/app.hooks', () => ({ useCurrentUserOptional: () => ({ name: 'Nathan' }) }));
+
+const mockApply = jest.fn();
+
+jest.mock('../meeting-skill-drafts', () => ({
+  draftLines: (_skill: string, value: string) => [value],
+  reviewMeetingEdit: () => mockApply,
+}));
 
 let mockCurrentSession = true;
 
@@ -96,8 +105,8 @@ function mount(props: Partial<ComponentProps<typeof AIMeetingChat>> = {}) {
   return { ...view, ref };
 }
 
-async function setup() {
-  const view = mount();
+async function setup(renderSkillActions?: ComponentProps<typeof AIMeetingChat>['renderSkillActions']) {
+  const view = mount({ renderSkillActions });
   const input = open();
 
   await waitFor(() => expect((input as HTMLTextAreaElement).readOnly).toBe(false));
@@ -109,24 +118,189 @@ function send(input: HTMLElement, question = firstQuestion.question) {
   fireEvent.keyDown(input, { key: 'Enter' });
 }
 
+const skills = translations.document.aiMeeting.skills;
+
+async function reviewSummary() {
+  client.history.mockResolvedValueOnce({ version: 'v2', turns: [{ ...savedTurn, skill: 'detail' }] });
+  mockApply.mockReturnValue(true);
+  mount({
+    renderSkillActions: (skill, answer, requestId, authorize) => (
+      <MeetingSkillActions
+        editor={{} as YjsEditor}
+        meetingBlockId='meeting'
+        requestId={requestId}
+        skill={skill}
+        reply={answer}
+        readOnly={false}
+        authorize={authorize}
+        reveal={showTab}
+      />
+    ),
+  });
+  const input = open();
+
+  fireEvent.click(await screen.findByRole('button', { name: skills.reviewSummary }));
+  const draft = screen.getByRole('textbox', { name: skills.replace });
+
+  fireEvent.change(draft, { target: { value: 'Edited summary' } });
+  return { input, draft };
+}
+
 describe('Private meeting questions', () => {
+  it('keeps the same summary review when the dock changes to a full-screen dialog and back', async () => {
+    const before = window.innerWidth;
+
+    try {
+      window.innerWidth = 1440;
+      const { draft } = await reviewSummary();
+
+      draft.focus();
+      screen.getByRole('log').scrollTop = 180;
+      for (const width of [800, 1200]) {
+        window.innerWidth = width;
+        fireEvent(window, new Event('resize'));
+        expect(screen.getByDisplayValue('Edited summary')).toBe(draft);
+        expect(document.activeElement).toBe(draft);
+        expect(screen.getByRole('log').scrollTop).toBe(180);
+      }
+
+      expect(client.history).toHaveBeenCalledTimes(1);
+    } finally {
+      window.innerWidth = before;
+      fireEvent(window, new Event('resize'));
+    }
+  });
+
+  it('preserves a review while asking and checks the new history version before saving', async () => {
+    const { input, draft } = await reviewSummary();
+    let finish!: () => void;
+
+    client.ask.mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ ...reply, history_version: 'v3' });
+    }));
+    send(input, 'What else?');
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: skills.replace });
+
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    expect(client.checkSource).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(screen.getByDisplayValue('Edited summary')).toBe(draft);
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await screen.findByText(skills.updated);
+    expect(client.checkSource.mock.calls[0][1]).toMatchObject({ request_id: 'previous', history_version: 'v3' });
+    expect(mockApply).toHaveBeenCalledWith('Edited summary');
+  });
+
+  it('does not render all saved turns again on each composer keystroke', async () => {
+    const renderSkillActions = jest.fn(() => <span>Review</span>);
+    const turns = Array.from({ length: 30 }, (_, i) => ({
+      ...savedTurn, skill: 'detail' as const, request_id: String(i),
+    }));
+
+    client.history.mockResolvedValueOnce({ version: 'v2', turns });
+    mount({ renderSkillActions });
+    const input = open();
+
+    expect(await screen.findAllByText('Review')).toHaveLength(turns.length);
+    renderSkillActions.mockClear();
+    fireEvent.change(input, { target: { value: 'A' } });
+    expect(renderSkillActions).not.toHaveBeenCalled();
+  });
+
   it.each([
-    ['Create a task database from this meeting and assign each speaker their action items', 'tasks'],
-    ['Could you please assign the follow-up tasks?', 'tasks'],
-    ['Turn the commitments into to-dos', 'tasks'],
-    ['帮我把待办分配给每位发言人', 'tasks'],
-    ['Who was assigned these tasks?', undefined],
-    ['How do I create a database for action items?', undefined],
-    ['Do not create tasks', undefined],
-    ['Create a recap of this meeting', undefined],
-  ])('routes "%s" to the appropriate private draft', async (question, skill) => {
+    'Create a task database from this meeting and assign each speaker their action items',
+    'Could you please assign the follow-up tasks?',
+    'Turn the commitments into to-dos',
+    '帮我把待办分配给每位发言人',
+    'Add tasks to the database called Roadmap',
+    'Add the follow-ups to Roadmap',
+    'Save the tasks to Onboarding follow-ups',
+    '添加任务到产品待办',
+    'Who was assigned these tasks?',
+    'How do I create a database for action items?',
+    'Do not create tasks',
+    'Create a recap of this meeting',
+    'Make the summary more detailed',
+    'Create a checklist',
+  ])('sends "%s" to the agent without inferring a skill in the composer', async (question) => {
     const { input } = await setup();
 
     send(input, question);
     await screen.findByText(reply.answer);
-    expect(client.ask).toHaveBeenCalledWith('workspace', { ...firstQuestion, question, skill }, expect.any(AbortSignal));
+    expect(client.ask).toHaveBeenCalledWith('workspace', { ...firstQuestion, question }, expect.any(AbortSignal));
+    expect(client.ask.mock.calls[0][1]).not.toHaveProperty('skill');
   });
 
+  it('uses a fresh task proposal to review an indirect request without a skill shortcut', async () => {
+    const renderSkillActions = jest.fn(() => <span>Review</span>);
+    const question = 'Could you park her commitment in Launch?';
+    const proposal = {
+      ...reply,
+      tasks: [{ title: 'Fix the shortcut', source_block_id: 'passage' }],
+      outcome: { version: 1, kind: 'proposal', skill: 'tasks', target_name: 'Launch' },
+    };
+
+    client.ask.mockResolvedValueOnce(proposal);
+    const { input } = await setup(renderSkillActions);
+
+    send(input, question);
+    await screen.findByText('Review');
+    expect(renderSkillActions).toHaveBeenCalledWith('tasks', expect.objectContaining({ outcome: proposal.outcome }),
+      expect.any(String), expect.any(Function), question);
+  });
+
+  it.each([
+    { version: 2, kind: 'proposal', skill: 'tasks' },
+    { version: 1, kind: 'proposal', skill: 'run-command' },
+    { version: 1, kind: 'proposal', skill: 'tasks', database_id: 'new' },
+    { version: 1, kind: 'proposal', skill: 'tasks', target_name: '  ' },
+    { version: 1, kind: 'proposal', skill: 'tasks', target_name: '开'.repeat(86) },
+    { version: 1, kind: 'proposal', skill: 'tasks', confirm: true },
+    { version: 1, kind: 'answer' },
+    null,
+  ])('leaves unsupported outcomes readable without actions (%j)', async (outcome) => {
+    const renderSkillActions = jest.fn();
+    const { input } = await setup(renderSkillActions);
+
+    client.ask.mockResolvedValueOnce({ ...reply, tasks: [{ title: 'Fix', source_block_id: 'passage' }], outcome });
+    send(input, 'Create a checklist');
+    await screen.findByText(reply.answer);
+    expect(renderSkillActions).not.toHaveBeenCalled();
+  });
+
+  it('shows a clarification without fabricated citations or skill controls, including on restore', async () => {
+    const renderSkillActions = jest.fn();
+    const clarify = { ...reply, answer: 'Which backlog?', sources: [], outcome: { version: 1, kind: 'clarify' } };
+
+    client.history.mockResolvedValueOnce({ version: 'saved', turns: [{ ...savedTurn, reply: clarify }] });
+    client.ask.mockResolvedValueOnce({ ...clarify, answer: 'Where should these go?' });
+    const { input } = await setup(renderSkillActions);
+
+    await screen.findByText(clarify.answer);
+    send(input, 'The other one');
+    await screen.findByText('Where should these go?');
+    expect(renderSkillActions).not.toHaveBeenCalled();
+  });
+
+  it('allows review but skips automatic discovery for saved and replayed task proposals', async () => {
+    const renderSkillActions = jest.fn(() => <span>Review</span>);
+    const tasks = [{ title: 'Fix', source_block_id: 'passage' }];
+
+    client.history.mockResolvedValueOnce({ version: 'saved', turns: [{ ...savedTurn, reply: { ...reply, tasks } }] });
+    client.ask.mockResolvedValueOnce({
+      ...reply, tasks, outcome: { version: 1, kind: 'proposal', skill: 'tasks', replayed: true },
+    });
+    const { input } = await setup(renderSkillActions);
+
+    await screen.findByText('Review');
+    send(input, 'Retry');
+    await waitFor(() => expect(screen.getAllByText('Review')).toHaveLength(2));
+    for (const args of renderSkillActions.mock.calls) {
+      expect(args).toEqual(['tasks', expect.anything(), expect.any(String), expect.any(Function), undefined]);
+    }
+  });
 
   it('can clear hidden history after a meeting edit without exposing any withheld turn', async () => {
     client.history.mockResolvedValueOnce({ version: 'edited', turns: [], has_hidden_turns: true });
@@ -243,6 +417,35 @@ describe('Private meeting questions', () => {
     expect(client.ask.mock.calls[1][1].request_id).not.toBe(client.ask.mock.calls[0][1].request_id);
   });
 
+  it.each(['failed', 'cancelled'])('reuses the original skill and request ID after a %s shortcut', async (outcome) => {
+    const { ref } = mount();
+    const question = 'What was discussed in this meeting?';
+
+    if (outcome === 'failed') client.ask.mockRejectedValueOnce(new Error('Connection lost'));
+    else client.ask.mockImplementationOnce(() => new Promise(() => undefined));
+    act(() => ref.current?.runSkill(question, 'detail'));
+    if (outcome === 'cancelled') fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    else await screen.findByRole('alert');
+    const original = client.ask.mock.calls[0][1];
+
+    expect(original).toMatchObject({ question, skill: 'detail', history_version: 'v1' });
+    fireEvent.keyDown(screen.getByDisplayValue(question), { key: 'Enter' });
+    await screen.findByText(reply.answer);
+    expect(client.ask.mock.calls[1][1]).toEqual(original);
+  });
+
+  it('starts an agent turn with a new request ID when a failed shortcut prompt is edited', async () => {
+    const { ref } = mount();
+
+    client.ask.mockRejectedValueOnce(new Error('Connection lost'));
+    act(() => ref.current?.runSkill('What was discussed?', 'detail'));
+    await screen.findByRole('alert');
+    send(screen.getByDisplayValue('What was discussed?'), 'Create tasks from this meeting');
+    await screen.findByText(reply.answer);
+    expect(client.ask.mock.calls[1][1]).not.toHaveProperty('skill');
+    expect(client.ask.mock.calls[1][1].request_id).not.toBe(client.ask.mock.calls[0][1].request_id);
+  });
+
   it('blocks skill requests until history loads and ignores a late restore after close', async () => {
     const { ref } = mount();
     let finish!: (value: {version: string; turns: typeof savedTurn[]}) => void;
@@ -278,7 +481,7 @@ describe('Private meeting questions', () => {
     const body = client.ask.mock.calls[0][1];
 
     expect(body).toEqual({ ...firstQuestion, question: 'Draft tasks', skill: 'tasks', history_version: 'saved' });
-    expect(renderSkillActions).toHaveBeenCalledWith('tasks', expect.objectContaining({ answer: reply.answer }), body.request_id, expect.any(Function));
+    expect(renderSkillActions).toHaveBeenCalledWith('tasks', expect.objectContaining({ answer: reply.answer }), body.request_id, expect.any(Function), 'Draft tasks');
     const [, , , authorize] = renderSkillActions.mock.calls[0];
 
     await act(async () => { expect(await authorize()).toBe(true); });

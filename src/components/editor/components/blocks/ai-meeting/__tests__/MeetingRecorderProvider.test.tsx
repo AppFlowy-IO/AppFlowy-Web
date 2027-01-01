@@ -361,6 +361,25 @@ it('survives a pending permission probe on return but stops on a confirmed read-
   expect(session.stop).toHaveBeenCalledTimes(1);
 });
 
+it('keeps an automatic usage stop visible after a confirmed transcript finishes without recovery', async () => {
+  const { callbacks, read, recorder } = await recording();
+
+  await act(async () => {
+    callbacks.onTranscript('First sentence', 0);
+    callbacks.onUsageStop('usageReportFailed');
+    callbacks.onState('stopping');
+    callbacks.onPendingDuration(60, { sourceDomain: 'transport', transportFailure: 'timeout' });
+    callbacks.onState('idle');
+  });
+  expect(read()?.recording_state).toBe('recorded');
+  expect(read()?.pending_billing_duration).toBe(60);
+  expect(recorder.getSnapshot().error).toBeUndefined();
+  expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(false);
+  expect(screen.getByRole('alert').textContent).toBe('document.aiMeeting.recordingErrors.usageReportFailed');
+  fireEvent.click(screen.getByRole('button', { name: 'document.aiMeeting.dismiss' }));
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('keeps the cause of an interrupted recording visible without a mounted note or backup', async () => {
   const { callbacks, read } = await recording();
 

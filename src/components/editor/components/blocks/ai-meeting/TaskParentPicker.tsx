@@ -7,6 +7,8 @@ import { isDatabaseContainer, isEmbeddedView, isSpaceView } from '@/application/
 import { TemplateSelect } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
 
+import { TaskDatabasePicker } from './TaskDatabasePicker';
+
 import type { TaskTarget } from './meeting-task-publish';
 
 const key = 'document.aiMeeting.databaseTasks';
@@ -101,9 +103,9 @@ export function TaskParentPicker({ workspaceId, spaces, path, onChange, disabled
 
   return (
     <div className='space-y-1'>
-      <TemplateSelect
+      <TaskDatabasePicker
         label={t(`${key}.parent`)}
-        testId='task-destination-parent'
+        location
         value={parent?.id ?? ''}
         disabled={disabled}
         choices={choices}
@@ -112,7 +114,6 @@ export function TaskParentPicker({ workspaceId, spaces, path, onChange, disabled
 
           onChange(space ? [space] : path.slice(0, path.findIndex((item) => item.id === id) + 1));
         }}
-        wrapChoices
       />
       {parent && <Subpages key={parent.id} workspaceId={workspaceId} path={path} onChange={onChange} disabled={disabled} />}
     </div>

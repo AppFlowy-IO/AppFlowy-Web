@@ -24,22 +24,30 @@ it('moves unchanged notes to Yesterday at local midnight and catches up when a s
     const notes = [{ ...rows[0], createdTime: Date.now() }];
     const { result, unmount } = renderHook(() => useMeetingQuery(notes, snapshot, ''));
 
-    expect(result.current?.[0].id).toBe('today');
+    expect(result.current.groups?.[0].id).toBe('today');
     act(() => {
       jest.advanceTimersByTime(1000);
     });
-    expect(result.current?.[0].id).toBe('yesterday');
-    expect(result.current?.[0].rows).toEqual(notes);
+    expect(result.current.groups?.[0].id).toBe('yesterday');
+    expect(result.current.groups?.[0].rows).toEqual(notes);
     act(() => {
       jest.setSystemTime(new Date(2027, 0, 2, 9));
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    expect(result.current?.[0].id).toBe('2026-12');
+    expect(result.current.groups?.[0].id).toBe('2026-12');
     unmount();
     expect(jest.getTimerCount()).toBe(0);
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('finishes grouping overlapping pages even when a row moved across the cursor', () => {
+  const entries = [rows[0], { ...rows[0], databaseId: 'other', viewId: 'tab2' }];
+  const { result } = renderHook(() => useMeetingQuery(entries, snapshot, ''));
+
+  expect(result.current.groups?.[0].rows).toEqual([rows[0]]);
+  expect(result.current.grouping).toBe(false);
 });
 
 it('keeps the last ordering with current rows and drops removed or relinked rows before the worker replies', () => {
@@ -57,14 +65,16 @@ it('keeps the last ordering with current rows and drops removed or relinked rows
     act(() => {
       worker.onmessage?.(new MessageEvent('message', { data: [{ id: 'all', indices: [2, 1, 0] }] }));
     });
+    expect(result.current.grouping).toBe(false);
     const updated = { ...rows[2], title: 'Edited title', canTrash: true };
     const relinked = { ...rows[1], viewId: 'another view' };
     const added = { ...rows[0], rowId: 'new' };
 
     rerender([added, relinked, updated, ...rows.slice(3)]);
-    expect(result.current?.[0].rows).toEqual([updated]);
+    expect(result.current.grouping).toBe(true);
+    expect(result.current.groups?.[0].rows).toEqual([updated]);
     rerender([added, relinked, { ...updated, databaseId: 'different' }, ...rows.slice(3)]);
-    expect(result.current).toBeUndefined();
+    expect(result.current.groups).toBeUndefined();
     unmount();
   } finally {
     global.Worker = original;
@@ -95,14 +105,14 @@ it('cancels a stale worker and projects the current result onto original records
     expect(workers[0].postMessage).toHaveBeenCalledTimes(1);
     rerender({ search: 'meeting 2', width: 320 });
     expect(workers[0].terminate).toHaveBeenCalled();
-    expect(result.current).toBeUndefined();
+    expect(result.current.groups).toBeUndefined();
     act(() => {
       jest.advanceTimersByTime(55);
     });
     act(() => {
       workers[1].onmessage?.(new MessageEvent('message', { data: [{ indices: [2], id: 'all', label: '', rank: 0 }] }));
     });
-    expect(result.current?.[0].rows[0]).toBe(rows[2]);
+    expect(result.current.groups?.[0].rows[0]).toBe(rows[2]);
     const groups = result.current;
 
     rerender({ search: 'meeting 2', width: 400 });
@@ -112,7 +122,7 @@ it('cancels a stale worker and projects the current result onto original records
     });
     expect(workers).toHaveLength(2);
     rerender({ search: 'another search', width: 400 });
-    expect(result.current).toBeUndefined();
+    expect(result.current.groups).toBeUndefined();
     unmount();
     act(() => {
       jest.advanceTimersByTime(55);

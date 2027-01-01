@@ -1,4 +1,4 @@
-import type { MeetingChatAnswer } from '@/application/services/js-services/http/meeting-chat-api';
+import type { MeetingChatAnswer, MeetingChatSource } from '@/application/services/js-services/http/meeting-chat-api';
 
 import { draftLines } from './meeting-skill-drafts';
 
@@ -8,6 +8,10 @@ const MAX_DATABASE_TASKS = 20;
 const MAX_ASSIGNEES = 10;
 
 export type TaskLine = ReviewedTask & { included: boolean; speaker?: string; chooseSource?: boolean };
+
+export function isTaskCitation(source: MeetingChatSource) {
+  return source.meeting_section === 'transcript' && !!source.block_id && !!source.revision;
+}
 
 function calendarDay(value?: string) {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
@@ -21,16 +25,26 @@ function calendarDay(value?: string) {
 export function taskLines(reply: MeetingChatAnswer, draft: string): TaskLine[] {
   const lines = draftLines('tasks', draft);
   const unchanged = draftLines('tasks', reply.answer).join('\n') === lines.join('\n');
+  const transcripts = reply.sources.filter(isTaskCitation);
 
   if (unchanged && reply.tasks?.length) {
-    return reply.tasks.map((task, index) => ({
-      index, included: true, title: task.title.trim(), sourceBlockId: task.source_block_id,
-      speaker: task.speaker, dueDate: calendarDay(task.due_date),
-    }));
+    const cited = new Set(transcripts.map((source) => source.block_id));
+
+    return reply.tasks.map((task, index) => {
+      // Notes and summaries are valid chat sources, but cannot substantiate a shared task.
+      const mapped = cited.has(task.source_block_id);
+
+      return {
+        index, included: true, title: task.title.trim(), dueDate: calendarDay(task.due_date),
+        sourceBlockId: mapped ? task.source_block_id : '', chooseSource: !mapped,
+        speaker: mapped ? task.speaker : undefined,
+      };
+    });
   }
 
-  const transcripts = reply.sources.filter((source) => source.meeting_section === 'transcript');
-  const sourceBlockId = transcripts.length === 1 ? transcripts[0].block_id : '';
+  // An edit removes the structured mapping. Only a single-source reply
+  // identifies the transcript unambiguously.
+  const sourceBlockId = reply.sources.length === 1 && transcripts.length === 1 ? transcripts[0].block_id : '';
 
   return lines.map((title, index) => ({ index, title, included: true, sourceBlockId, chooseSource: !sourceBlockId }));
 }

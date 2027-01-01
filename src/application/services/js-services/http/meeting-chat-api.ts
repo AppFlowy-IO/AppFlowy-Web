@@ -1,3 +1,5 @@
+import { NIL, validate as isUuid } from 'uuid';
+
 import { executeAPIRequest, getAxios } from './core';
 
 /** A row document is authorized by its row ID, a standalone note by its view ID. */
@@ -40,9 +42,40 @@ export interface MeetingChatTask {
 
 export interface MeetingChatAnswer {
   tasks?: MeetingChatTask[];
+  /** Keep unrecognized protocol versions readable without enabling actions. */
+  outcome?: unknown;
   answer: string;
   sources: MeetingChatSource[];
   complete: boolean;
+}
+
+type MeetingOutcome = { version: 1; replayed?: boolean } & (
+  | { kind: 'answer' | 'clarify' }
+  | { kind: 'proposal'; skill: 'recap' | 'detail' }
+  | { kind: 'proposal'; skill: 'tasks'; database_id?: string; target_name?: string }
+);
+
+/** Only a supported proposal can expose editing controls. A destination is always a hint. */
+export function meetingOutcome(reply: MeetingChatAnswer): MeetingOutcome | undefined {
+  const raw = reply.outcome;
+
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+  const data = raw as Record<string, unknown>;
+  const { version, kind, replayed, skill, database_id, target_name } = data;
+
+  if (version !== 1 || (replayed !== undefined && typeof replayed !== 'boolean')) return;
+  if (Object.keys(data).some((key) => !['version', 'kind', 'replayed', 'skill', 'database_id', 'target_name'].includes(key))) return;
+  if (kind === 'proposal' && skill === 'tasks') {
+    if (!reply.tasks?.length) return;
+    if (database_id !== undefined && (typeof database_id !== 'string' || !isUuid(database_id) || database_id === NIL)) return;
+    if (target_name !== undefined && (typeof target_name !== 'string' || !target_name.trim() ||
+      new TextEncoder().encode(target_name).length > 256)) return;
+    return { version, kind, skill, replayed, database_id, target_name };
+  }
+
+  if (database_id !== undefined || target_name !== undefined || reply.tasks !== undefined) return;
+  if (kind === 'proposal' && (skill === 'recap' || skill === 'detail')) return { version, kind, skill, replayed };
+  if ((kind === 'answer' || kind === 'clarify') && skill === undefined) return { version, kind, replayed };
 }
 
 export interface MeetingTurn {
@@ -134,8 +167,10 @@ export const meetingChatClient: MeetingChatClient = {
   },
 
   async ask(workspaceId, question, signal) {
+    // The composer delegates routing to AI. Shortcut skills keep their existing endpoint.
+    const params = question.skill ? undefined : { agent: 1 };
     const reply = await executeAPIRequest<NewAnswer>(
-      () => getAxios()?.post(path(workspaceId), question, { signal, timeout: 120_000 }),
+      () => getAxios()?.post(path(workspaceId), question, { params, signal, timeout: 120_000 }),
       privateResponse
     );
 

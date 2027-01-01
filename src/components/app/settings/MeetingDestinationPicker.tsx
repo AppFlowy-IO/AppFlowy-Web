@@ -128,12 +128,30 @@ export function MeetingDestinationOptions({
   const { t } = useTranslation();
   const resolve = useCallback(
     (view: View, entry?: DatabaseContainerCatalogEntry) => {
-      const item = meetingDestinationForView(view, value, entry, purpose);
+      // The catalog lists a multi-tab container only once. Resolve its own
+      // linked tab, even when a different database is currently selected.
+      let preferred = value;
+
+      if (purpose === 'move' && sources) {
+        const databaseId = view.extra?.database_id || entry?.databaseId ||
+          view.children?.find((tab) => tab.extra?.database_id)?.extra?.database_id;
+
+        if (databaseId && sources[databaseId]) {
+          preferred = { kind: 'database', databaseId, id: sources[databaseId], name: view.name };
+        }
+      }
+
+      const item = meetingDestinationForView(view, preferred, entry, purpose);
 
       if (item?.kind !== 'database') return;
+      if (purpose === 'file') return item;
+      // The resolver falls back to the primary tab if a saved tab is gone or locked.
+      const saved = sources?.[item.databaseId];
+
+      if (saved) return item.id === saved ? item : undefined;
       const kind = isDatabaseContainer(view) ? view.extra?.database_kind ?? entry?.container.database_kind : undefined;
 
-      if (purpose === 'file' || kind === 'meeting' || sources?.[item.databaseId] === item.id) return item;
+      if (kind === 'meeting') return item;
     },
     [value, purpose, sources]
   );

@@ -12,16 +12,17 @@ import { BlockType, ViewLayout, YjsEditorKey, YSharedRoot } from '@/application/
 
 import { applyAudioTranscript, initializeMeetingSections } from '../ai-meeting.import';
 import { reviewMeetingEdit } from '../meeting-skill-drafts';
-import { loadTaskOptions, publishMeetingTasks, validateTaskTarget } from '../meeting-task-publish';
+import { loadTaskMembers, loadTaskOptions, lookupTaskWiki, publishMeetingTasks, validateTaskTarget } from '../meeting-task-publish';
 import { reviewedTasks, suggestedMember, taskLines } from '../meeting-task-review';
 import { MeetingSkillActions } from '../MeetingSkillActions';
 import { MeetingSkills } from '../MeetingSkills';
+import { MeetingTaskDestinationContext } from '../useMeetingChat';
 
 const copy = translations.document.aiMeeting.skills;
-const mockT = (key: string, options?: { name?: string; number?: number }) => {
+const mockT = (key: string, options?: { name?: string; number?: number; parent?: string }) => {
   const value = key.split('.').reduce<unknown>((current, part) => (current as Record<string, unknown>)?.[part], translations);
 
-  return typeof value === 'string' ? value.replace('{{name}}', options?.name ?? '').replace('{{number}}', String(options?.number)) : key;
+  return typeof value === 'string' ? value.replace('{{name}}', options?.name ?? '').replace('{{number}}', String(options?.number)).replace('{{parent}}', options?.parent ?? '') : key;
 };
 
 let mockUser: string;
@@ -30,6 +31,8 @@ const docs: Y.Doc[] = [];
 jest.mock('@/application/services/js-services/http/view-api', () => ({ getView: jest.fn() }));
 jest.mock('../meeting-task-publish', () => ({
   loadTaskOptions: jest.fn(),
+  loadTaskMembers: jest.fn(),
+  lookupTaskWiki: jest.fn(),
   validateTaskTarget: jest.fn(),
   publishMeetingTasks: jest.fn(),
 }));
@@ -275,7 +278,7 @@ describe('Database task review', () => {
   const labels = translations.document.aiMeeting.databaseTasks;
   const options = {
     parents: [{ id: 'space', name: 'Team' }],
-    databases: [{ id: 'grid', name: 'Backlog' }, { id: 'other', name: 'Inventory' }],
+    databases: [{ id: 'grid', name: 'Backlog', tabs: [] }, { id: 'other', name: 'Inventory', tabs: [] }],
     members: [
       { id: '1', name: 'Alex', email: 'first@team.test' },
       { id: '2', name: 'Alex', email: 'other@team.test' },
@@ -285,13 +288,16 @@ describe('Database task review', () => {
   const scope = { workspaceId: 'workspace', sourceId: 'row', requestId: 'turn' };
   const publish = jest.mocked(publishMeetingTasks);
   const validate = jest.mocked(validateTaskTarget);
+  const wiki = jest.mocked(lookupTaskWiki);
   const load = jest.mocked(loadTaskOptions);
   const submit = () => screen.getByRole('button', { name: labels.createTasks });
 
   beforeEach(() => {
     (getView as jest.Mock).mockReset();
     load.mockReset().mockResolvedValue(options);
+    jest.mocked(loadTaskMembers).mockReset().mockResolvedValue(options.members);
     validate.mockReset().mockResolvedValue(undefined);
+    wiki.mockReset().mockResolvedValue(undefined);
     publish.mockReset().mockResolvedValue({ viewId: 'view', databaseId: 'grid', rowIds: ['id'] });
   });
 
@@ -308,6 +314,409 @@ describe('Database task review', () => {
     expect(screen.getByText(labels.visibility)).toBeTruthy();
     expect(submit().disabled).toBe(true);
   }
+
+  function fresh(question: string) {
+    const { props, transcript } = setup();
+    const reply = {
+      ...props.reply, answer: 'Taylor: Publish notes',
+      tasks: [{ title: 'Publish notes', source_block_id: transcript, speaker: 'Taylor' }],
+    };
+
+    return { ...props, ...scope, reply, question, skill: 'tasks' as const };
+  }
+
+  it('checks just the named database and waits for one explicit confirmation in chat', async () => {
+    const props = fresh('Add tasks to Backlog');
+
+    render(<MeetingSkillActions {...props} />);
+    expect(await screen.findByText(labels.named)).toBeTruthy();
+    expect(screen.getByTestId('task-destination').getAttribute('data-value')).toBe('grid');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(labels.shared)).toBeTruthy();
+    expect(screen.getByText(labels.unassigned)).toBeTruthy();
+    expect(screen.getByText('Should I add these tasks to “Backlog”?')).toBeTruthy();
+    expect(wiki).not.toHaveBeenCalled();
+    expect(validate).toHaveBeenCalledTimes(1);
+    expect(validate).toHaveBeenCalledWith('workspace', 'grid', expect.any(AbortSignal));
+    expect(loadTaskMembers).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    expect(props.authorize).not.toHaveBeenCalled();
+    click(labels.confirmAction);
+    expect(await screen.findByRole('link', { name: labels.open })).toBeTruthy();
+    expect(props.authorize).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(publish.mock.calls[0][0].destination).toEqual({ kind: 'existing', databaseId: 'grid' });
+    expect(publish.mock.calls[0][0].tasks[0].assigneeId).toBeUndefined();
+  });
+
+  const agentId = 'bc210a55-deaf-4e1c-a54b-27f90a540a66';
+  const agentOptions = { ...options, databases: [{ id: agentId, name: 'Launch', tabs: [] }, ...options.databases] };
+
+  function agentProposal(question: string, hint: { database_id?: string; target_name?: string }) {
+    const props = fresh(question);
+
+    return {
+      ...props,
+      reply: { ...props.reply, outcome: { version: 1, kind: 'proposal', skill: 'tasks', ...hint } },
+    };
+  }
+
+  it.each([
+    { database_id: agentId, target_name: 'Launch' },
+    { target_name: '  LAUNCH ' },
+  ])('rechecks a specific agent destination and waits for confirmation %j', async (hint) => {
+    load.mockResolvedValueOnce(agentOptions);
+    render(
+      <MeetingTaskDestinationContext.Provider value={{ current: 'other' }}>
+        <MeetingSkillActions {...agentProposal('Could you park her commitment in Launch?', hint)} />
+      </MeetingTaskDestinationContext.Provider>
+    );
+    await screen.findByText('Should I add these tasks to “Launch”?');
+    expect(validate).toHaveBeenCalledWith('workspace', agentId, expect.any(AbortSignal));
+    expect(wiki).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    click(labels.confirmAction);
+    await screen.findByRole('link', { name: labels.open });
+    expect(publish.mock.calls[0][0].destination).toEqual({ kind: 'existing', databaseId: agentId });
+  });
+
+  it.each([
+    [undefined, agentId],
+    ['other', 'other'],
+  ])('uses a confirmed in-chat target (%s) ahead of a generic suggestion without repeating the wiki lookup', async (previous, expected) => {
+    load.mockResolvedValueOnce(agentOptions);
+    render(
+      <MeetingTaskDestinationContext.Provider value={{ current: previous }}>
+        <MeetingSkillActions {...agentProposal('Create follow-ups', { database_id: agentId })} />
+      </MeetingTaskDestinationContext.Provider>
+    );
+    await waitFor(() => expect(validate).toHaveBeenCalledWith('workspace', expected, expect.any(AbortSignal)));
+    expect(wiki).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { database_id: agentId },
+    { target_name: 'Missing' },
+    { target_name: 'Backlog', database_id: agentId },
+    { target_name: 'Inventory' },
+  ])('never substitutes a different database when the agent target is missing or ambiguous (%j)', async (hint) => {
+    load.mockResolvedValueOnce({
+      ...options,
+      databases: [...options.databases, { id: 'new-grid', name: 'INVENTORY', tabs: [] }],
+    });
+    render(<MeetingSkillActions {...agentProposal('Create follow-ups', hint)} />);
+    await screen.findByText(labels.where);
+    expect(wiki).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('refuses a model-selected substring of a different explicitly named grid', async () => {
+    load.mockResolvedValueOnce({
+      ...agentOptions, databases: [...agentOptions.databases, { id: 'full', name: 'Project Launch', tabs: [] }],
+    });
+    render(<MeetingSkillActions {...agentProposal('Put the tasks in Project Launch', {
+      target_name: 'Launch', database_id: agentId,
+    })} />);
+    await screen.findByText(labels.where);
+    expect(wiki).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Put the todo tasks in Missing Atlas Tasks',
+    'Could you get Annie’s commitment onto Missing Atlas Tasks for me?',
+    'Do not put the tasks in Tasks',
+    'Put the tasks in Tasks or Backlog',
+    '请不要把待办放到 Tasks',
+  ])('keeps the picker open when a real agent target conflicts with "%s"', async (question) => {
+    load.mockResolvedValueOnce({ ...options, databases: [{ id: agentId, name: 'Tasks', tabs: [] }] });
+    render(<MeetingSkillActions {...agentProposal(question, { target_name: 'Tasks', database_id: agentId })} />);
+    await screen.findByText(labels.where);
+    expect(wiki).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'Could you get Annie’s commitment onto Onboarding follow-ups for me?',
+    'Onboarding follow-ups',
+  ])('checks the complete database name for an indirect request or correction "%s"', async (question) => {
+    const name = 'Onboarding follow-ups';
+
+    load.mockResolvedValueOnce({ ...options, databases: [{ id: agentId, name, tabs: [] }] });
+    render(<MeetingSkillActions {...agentProposal(question, { target_name: name, database_id: agentId })} />);
+    await screen.findByText('Should I add these tasks to “Onboarding follow-ups”?');
+    expect(validate).toHaveBeenCalledWith('workspace', agentId, expect.any(AbortSignal));
+    expect(wiki).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('asks when the polite ending could also be part of another database name', async () => {
+    load.mockResolvedValueOnce({
+      ...agentOptions, databases: [...agentOptions.databases, { id: 'full', name: 'Launch for me', tabs: [] }],
+    });
+    render(<MeetingSkillActions {...agentProposal('Put the tasks in Launch for me', { target_name: 'Launch' })} />);
+    await screen.findByText(labels.where);
+    expect(wiki).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('respects an explicit creation request ahead of a generic database suggestion', async () => {
+    load.mockResolvedValueOnce(agentOptions);
+    render(<MeetingSkillActions {...agentProposal('Create a new task database', { database_id: agentId })} />);
+    await screen.findByTestId('task-destination-parent');
+    expect(wiki).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('learns a destination only from a successful save in this conversation and rechecks it on reuse', async () => {
+    const memory = { current: undefined as string | undefined };
+    const turn = (id: string, question: string) => (
+      <MeetingTaskDestinationContext.Provider value={memory}>
+        <MeetingSkillActions key={id} {...fresh(question)} requestId={id} />
+      </MeetingTaskDestinationContext.Provider>
+    );
+    const view = render(turn('a', 'Add tasks to Backlog'));
+
+    await screen.findByText(labels.named);
+    expect(memory.current).toBeUndefined();
+    click(labels.decline);
+    expect(memory.current).toBeUndefined();
+    click(labels.publish);
+    await screen.findByText(labels.named);
+    click(labels.confirmAction);
+    await screen.findByRole('link', { name: labels.open });
+    expect(memory.current).toBe('grid');
+    view.rerender(turn('b', 'Add tasks to the same database'));
+    await screen.findByText(labels.sameChat);
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(publish).toHaveBeenCalledTimes(1);
+    expect(wiki).not.toHaveBeenCalled();
+    view.rerender(turn('c', 'Add tasks to Inventory'));
+    await screen.findByText('Should I add these tasks to “Inventory”?');
+    expect(screen.queryByText(labels.sameChat)).toBeNull();
+    expect(memory.current).toBe('grid');
+    expect(publish).toHaveBeenCalledTimes(1);
+  });
+
+  it('never guesses a missing previous destination after closing or losing access', async () => {
+    const view = render(<MeetingSkillActions {...fresh('Add tasks to the same database')} />);
+
+    await screen.findByText(labels.where);
+    view.unmount();
+    render(
+      <MeetingTaskDestinationContext.Provider value={{ current: 'no-longer-visible' }}>
+        <MeetingSkillActions {...fresh('Create follow-up tasks')} />
+      </MeetingTaskDestinationContext.Provider>
+    );
+    await screen.findByText(labels.where);
+    expect(wiki).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pending save and its identical retry when the next answer arrives', async () => {
+    const props = fresh('Add tasks to Backlog');
+    let reject!: (error: Error) => void;
+
+    publish.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail; }));
+    const view = render(<MeetingSkillActions {...props} />);
+
+    await screen.findByText(labels.named);
+    click(labels.confirmAction);
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    view.rerender(<MeetingSkillActions {...props} question={undefined} />);
+    expect(publish.mock.calls[0][1].aborted).toBe(false);
+    await act(async () => reject(new Error('timeout')));
+    await screen.findByText(labels.failed);
+    expect(screen.getByTestId('task-destination').disabled).toBe(true);
+    click(labels.retry);
+    await screen.findByRole('link', { name: labels.open });
+    expect(publish.mock.calls[1][0]).toEqual(publish.mock.calls[0][0]);
+  });
+
+  it('leaves the notes review available if there are no destinations', async () => {
+    load.mockResolvedValueOnce({ parents: [], members: [], databases: [] });
+    render(<MeetingSkillActions {...fresh('Create follow-up tasks')} />);
+    await screen.findByText(labels.empty);
+    click(copy.addTasks);
+    expect(screen.getByRole('textbox', { name: copy.addTasks })).toBeTruthy();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('suggests a unique task-like name for a generic request and defers members until editing', async () => {
+    load.mockResolvedValueOnce({ ...options, databases: [{ id: 'target', name: 'Team tasks', tabs: [] }, options.databases[1]] });
+    render(<MeetingSkillActions {...fresh('Create follow-up tasks')} />);
+    await screen.findByText(labels.suggested);
+    expect(validate).toHaveBeenCalledWith('workspace', 'target', expect.any(AbortSignal));
+    expect(loadTaskMembers).not.toHaveBeenCalled();
+    click(labels.editTasks);
+    const title = await screen.findByLabelText(labels.task);
+
+    fireEvent.change(title, { target: { value: 'Updated task' } });
+    click(labels.closeEditor);
+    click(labels.decline);
+    click(copy.addTasks);
+    expect(screen.getByRole('textbox', { name: copy.addTasks }).value).toBe('Updated task');
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('asks for a missing destination and checks a manual choice', async () => {
+    render(<MeetingSkillActions {...fresh('Add tasks to “Missing database”')} />);
+    await screen.findByText(labels.where);
+    expect(validate).not.toHaveBeenCalled();
+    await choose('task-destination', 'Inventory');
+    await waitFor(() => expect(screen.getByRole('button', { name: labels.confirmAction }).disabled).toBe(false));
+    expect(validate).toHaveBeenCalledWith('workspace', 'other', expect.any(AbortSignal));
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('can edit a suggestion and refuses a write if source access changes', async () => {
+    const props = fresh('Add tasks to Backlog');
+
+    props.authorize.mockResolvedValue(false);
+    render(<MeetingSkillActions {...props} />);
+    await screen.findByText(labels.named);
+    click(labels.editTasks);
+    await screen.findByTestId('task-assignee-0');
+    expect(loadTaskMembers).toHaveBeenCalledTimes(1);
+    await choose('task-assignee-0', 'Taylor');
+    click(labels.confirmAction);
+    expect(await screen.findByText(labels.access)).toBeTruthy();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('keeps the picker editable but disables adding to a rejected database', async () => {
+    validate.mockRejectedValueOnce(new Error('read only'));
+    render(<MeetingSkillActions {...fresh('Add tasks to Backlog')} />);
+    expect(await screen.findByText(labels.invalidTarget)).toBeTruthy();
+    expect(screen.queryByText(labels.named)).toBeNull();
+    expect(screen.getByRole('button', { name: labels.confirmAction }).disabled).toBe(true);
+    await choose('task-destination', 'Inventory');
+    await waitFor(() => expect(screen.getByRole('button', { name: labels.confirmAction }).disabled).toBe(false));
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('asks about the wiki suggestion, updates the question on change, and lets the user decline', async () => {
+    wiki.mockResolvedValue({ databaseId: 'grid', reason: 'guidance' });
+    const props = fresh('Create follow-up tasks');
+
+    render(<MeetingSkillActions {...props} meetingTitle='Atlas planning' />);
+    await screen.findByText(labels.wikiGuidance);
+    expect(wiki).toHaveBeenCalledWith('workspace', {
+      title: 'Atlas planning', tasks: ['Publish notes'], sourceId: 'row',
+    }, options.databases, expect.any(AbortSignal));
+    expect(screen.getByText('Should I add these tasks to “Backlog”?')).toBeTruthy();
+    await choose('task-destination', 'Inventory');
+    await screen.findByText('Should I add these tasks to “Inventory”?');
+    expect(screen.queryByText(labels.wikiGuidance)).toBeNull();
+    click(labels.decline);
+    expect(screen.queryByText(labels.confirmAction)).toBeNull();
+    expect(publish).not.toHaveBeenCalled();
+    expect(props.authorize).not.toHaveBeenCalled();
+    click(labels.publish);
+    await screen.findByText('Should I add these tasks to “Inventory”?');
+    expect(wiki).toHaveBeenCalledTimes(1);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('does not recheck a batch winner until a manual change and still waits for confirmation', async () => {
+    wiki.mockResolvedValue({ databaseId: 'grid', reason: 'topic', preflighted: true });
+    render(<MeetingSkillActions {...fresh('Create follow-up tasks')} />);
+    await screen.findByText('Should I add these tasks to “Backlog”?');
+    expect(validate).not.toHaveBeenCalled();
+    await choose('task-destination', 'Inventory');
+    await screen.findByText('Should I add these tasks to “Inventory”?');
+    await choose('task-destination', 'Backlog');
+    await screen.findByText('Should I add these tasks to “Backlog”?');
+    expect(validate).toHaveBeenCalledTimes(2);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('prepares a new database at a verified private location and asks before creating', async () => {
+    const privatePath = [{ id: 'my-space', name: 'My notes' }];
+
+    load.mockResolvedValueOnce({ ...options, privatePath, parents: [...options.parents, ...privatePath] });
+    render(<MeetingSkillActions {...fresh('Create a task database from this meeting.')} />);
+    await screen.findByText('Should I create “Meeting tasks” under “My notes” and add these tasks?');
+    expect(wiki).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    click(labels.decline);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('does not use a lone task name after an inconclusive wiki lookup', async () => {
+    load.mockResolvedValueOnce({ ...options, databases: [{ id: 'target', name: 'Phoenix tasks', tabs: [] }] });
+    wiki.mockResolvedValue('choose');
+    render(<MeetingSkillActions {...fresh('Create tasks in a database')} />);
+    await screen.findByText(labels.where);
+    expect(wiki).toHaveBeenCalledTimes(1);
+    expect(validate).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('ignores an off-catalog wiki result and does not suggest an alternate for an unknown name', async () => {
+    wiki.mockResolvedValue({ databaseId: 'other-workspace', reason: 'topic' });
+    const { unmount } = render(<MeetingSkillActions {...fresh('Create follow-up tasks')} />);
+
+    await screen.findByText(labels.where);
+    expect(validate).not.toHaveBeenCalled();
+    unmount();
+    render(<MeetingSkillActions {...fresh('Add tasks to Wrong project')} />);
+    await screen.findByText(labels.where);
+    expect(wiki).toHaveBeenCalledTimes(1);
+    expect(validate).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('stops a late wiki lookup after dismissal and keeps manual choice available on lookup failure', async () => {
+    let finish!: (value: { databaseId: string; reason: 'topic' }) => void;
+
+    wiki.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const { unmount } = render(<MeetingSkillActions {...fresh('Create tasks')} />);
+
+    await screen.findByText(labels.wikiChecking);
+    unmount();
+    expect(wiki.mock.calls[0][3].aborted).toBe(true);
+    await act(async () => finish({ databaseId: 'grid', reason: 'topic' }));
+    expect(validate).not.toHaveBeenCalled();
+    wiki.mockRejectedValueOnce(new Error('internal wiki diagnostics'));
+    render(<MeetingSkillActions {...fresh('Create tasks')} />);
+    await screen.findByText(labels.where);
+    expect(screen.queryByText(/internal wiki/)).toBeNull();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('requires confirmation of the actual name and parent for a new checklist', async () => {
+    render(<MeetingSkillActions {...fresh('Create a follow-up document')} />);
+    await screen.findByTestId('task-destination-parent');
+    await choose('task-destination-parent', 'Team');
+    fireEvent.change(screen.getByLabelText(labels.documentName), { target: { value: 'Friday' } });
+    expect(screen.getByText('Should I create “Friday” under “Team” with this checklist?')).toBeTruthy();
+    click(labels.decline);
+    expect(wiki).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('prepares a new grid inline with a default name but no implied parent', async () => {
+    render(<MeetingSkillActions {...fresh('Create a task database from this meeting.')} />);
+    await screen.findByTestId('task-destination-parent');
+    expect(screen.getByLabelText(labels.name).value).toEqual(labels.defaultName);
+    expect(screen.getByRole('button', { name: labels.confirmCreate }).disabled).toBe(true);
+    expect(wiki).not.toHaveBeenCalled();
+    await choose('task-destination-parent', 'Team');
+    expect(validate).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    expect(screen.getByText('Should I create “Meeting tasks” under “Team” and add these tasks?')).toBeTruthy();
+    click(labels.confirmCreate);
+    await screen.findByRole('link', { name: labels.open });
+    expect(publish.mock.calls[0][0].destination).toEqual({ kind: 'new', parentId: 'space', name: labels.defaultName });
+  });
 
   it('offers no export for an incomplete answer and withdraws an open review if the reply becomes incomplete', async () => {
     const { props, transcript } = setup();
@@ -495,6 +904,33 @@ describe('Database task review', () => {
     expect(screen.getByRole('button', { name: copy.addTasks })).toBeTruthy();
     expect(screen.queryByRole('button', { name: labels.publish })).toBeNull();
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('requires a transcript selection for an unmapped task without changing verified citations', async () => {
+    const { props, transcript, notes } = setup();
+    const reply: MeetingChatAnswer = {
+      ...props.reply,
+      sources: [...props.reply.sources, { block_id: notes, revision: 'rev', meeting_section: 'notes' }],
+      tasks: [
+        { title: 'Publish notes', source_block_id: transcript },
+        { title: 'Set a date', source_block_id: notes },
+      ],
+    };
+
+    expect(reviewedTasks(taskLines(reply, 'Edited task'))).toBeUndefined();
+    render(<MeetingSkillActions {...props} {...scope} skill='tasks' reply={reply} />);
+    await open();
+    await choose('task-destination', 'Backlog');
+    await screen.findByText(labels.compatible);
+    expect(screen.queryByTestId('task-source-0')).toBeNull();
+    expect(submit().disabled).toBe(true);
+    expect(publish).not.toHaveBeenCalled();
+    await choose('task-source-1', '1 · Transcript');
+    fireEvent.click(submit());
+    await screen.findByRole('link', { name: labels.open });
+    expect(publish.mock.calls[0][0].tasks).toMatchObject([
+      { index: 0, sourceBlockId: transcript }, { index: 1, sourceBlockId: transcript },
+    ]);
   });
 
   it('preflights an existing grid and retries the same reviewed legacy task after an uncertain write', async () => {

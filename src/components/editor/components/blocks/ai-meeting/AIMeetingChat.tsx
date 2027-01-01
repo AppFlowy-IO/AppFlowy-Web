@@ -1,5 +1,9 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { forwardRef, lazy, type ReactNode, type RefObject, Suspense, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import {
+  forwardRef, lazy, type ReactNode, type RefObject, Suspense, useCallback, useEffect, useId,
+  useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
+} from 'react';
+import { createPortal } from 'react-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
@@ -10,6 +14,7 @@ import {
   type MeetingChatSource,
   type MeetingSkill,
   meetingChatClient,
+  meetingOutcome,
 } from '@/application/services/js-services/http/meeting-chat-api';
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as StopIcon } from '@/assets/icons/ai_stop_answering.svg';
@@ -17,6 +22,7 @@ import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { ReactComponent as CopyIcon } from '@/assets/icons/copy.svg';
 import { ReactComponent as SendIcon } from '@/assets/icons/filled_round_arrow_up.svg';
 import { ReactComponent as LockIcon } from '@/assets/icons/lock.svg';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { useMeetingChatPeek } from '@/components/app/contexts/MeetingChatPeek';
 import { HumanQuestionBubble } from '@/components/chat/components/chat-messages/human-question';
 import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
@@ -32,7 +38,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils';
 
 import { COPY_META, formatTimestamp, type TabKey } from './ai-meeting.utils';
-import { useMeetingChat } from './useMeetingChat';
+import { MeetingChatPendingContext, MeetingTaskDestinationContext, useMeetingChat } from './useMeetingChat';
 
 export type { MeetingSkill };
 
@@ -50,7 +56,8 @@ interface Props {
   client?: MeetingChatClient;
   onOpenChange?: (open: boolean) => void;
   renderSkillActions?: (
-    skill: MeetingSkill, reply: MeetingChatAnswer, requestId: string, authorize: () => Promise<boolean>
+    skill: MeetingSkill, reply: MeetingChatAnswer, requestId: string, authorize: () => Promise<boolean>,
+    freshQuestion?: string
   ) => ReactNode;
 }
 
@@ -147,7 +154,9 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
   const { open, width, setOpen } = useMeetingChatPeek();
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
-  const log = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement | null>(null);
+  const [historyHost, setHistoryHost] = useState<HTMLDivElement | null>(null);
+  const readingPosition = useRef<{ top: number; focused: HTMLElement | null }>();
   const name = useCurrentUserOptional()?.name || 'Anonymous';
   const chat = useMeetingChat(client, workspaceId, sourceId, meetingBlockId, open);
   const prompt = t('document.aiMeeting.chat.prompt');
@@ -156,8 +165,9 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
   const lengthError = chat.tooLong ? t('document.aiMeeting.chat.tooLong') : undefined;
 
   useEffect(() => {
-    if (open && log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [asking, chat.turns, open]);
+    if (!open) readingPosition.current = undefined;
+    else if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }, [asking, chat.turns, historyHost, open]);
 
   useLayoutEffect(() => {
     onOpenChange?.(open);
@@ -210,6 +220,89 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
     return true;
   }
 
+  // Radix swaps its content component when the dock becomes modal. Move the
+  // same history host into the new shell so in-progress reviews stay mounted.
+  const attachLog = useCallback((node: HTMLDivElement | null) => {
+    if (log.current) {
+      const active = document.activeElement;
+
+      readingPosition.current = {
+        top: log.current.scrollTop,
+        focused: active instanceof HTMLElement && log.current.contains(active) ? active : null,
+      };
+    }
+
+    log.current = node;
+  }, []);
+  const attachHistory = useCallback((slot: HTMLDivElement | null) => {
+    if (!slot) {
+      historyHost?.remove();
+      return;
+    }
+
+    const host = historyHost ?? document.createElement('div');
+
+    if (host.parentNode !== slot) slot.appendChild(host);
+    if (!historyHost) setHistoryHost(host);
+  }, [historyHost]);
+
+  // Typing only updates the composer. Citation clicks still use the current
+  // layout and the latest authorized history version.
+  const actions = useLatest({ authorize: chat.authorize, reveal, copyAnswer });
+  const pending = !!chat.pending;
+  const history = useMemo(() => chat.turns.map((turn) => {
+    const { question, reply, request_id: id } = turn;
+    const outcome = meetingOutcome(reply);
+    const fresh = id === chat.freshRequest && !outcome?.replayed;
+    // Old task exchanges can still be reviewed, but a reload or a replay never runs discovery.
+    const legacySkill = turn.skill ?? (!fresh && reply.tasks?.length ? 'tasks' : undefined);
+    const skill = reply.outcome === undefined ? legacySkill : outcome?.kind === 'proposal' ? outcome.skill : undefined;
+
+    return (
+      <div key={id} className='chat-message flex min-w-0 flex-col gap-2'>
+        <HumanQuestionBubble name={name}>{question}</HumanQuestionBubble>
+        <Answer text={reply.sources.length || outcome?.kind === 'clarify' ? reply.answer : t('document.aiMeeting.chat.insufficient')} />
+        {!reply.complete && <p className='text-xs text-text-secondary'>{t('document.aiMeeting.chat.partial')}</p>}
+        <div className='flex flex-wrap gap-1.5'>
+          {reply.sources.map((source, number) => {
+            const label = [
+              t(`document.aiMeeting.tab.${source.meeting_section}` as const),
+              source.speaker?.name,
+              formatTimestamp(source.speaker?.start_seconds ?? undefined),
+            ].filter(Boolean).join(' · ');
+
+            return (
+              <Button
+                key={source.block_id}
+                type='button'
+                size='sm'
+                variant='outline'
+                className='max-w-full gap-1 px-2 text-xs'
+                disabled={pending}
+                onClick={() => void actions.current.authorize(turn, source, () => actions.current.reveal(source))}
+              >
+                <span className='text-text-secondary'>{number + 1}</span>
+                <TemplateLabel>{label}</TemplateLabel>
+              </Button>
+            );
+          })}
+          {reply.sources.length > 0 && (
+            <Button
+              type='button' size='icon' variant='ghost' aria-label={t('button.copy')} title={t('button.copy')}
+              onClick={() => void actions.current.copyAnswer(reply.answer)}
+            >
+              <CopyIcon className='h-5 w-5 text-icon-secondary' aria-hidden />
+            </Button>
+          )}
+        </div>
+        {skill && reply.complete && reply.sources.length > 0 && renderSkillActions?.(
+          skill, reply, id, () => actions.current.authorize(turn, reply.sources[0]),
+          fresh ? question : undefined
+        )}
+      </div>
+    );
+  }), [actions, chat.turns, chat.freshRequest, name, pending, renderSkillActions, t]);
+
   return (
     <Dialog open={open} onOpenChange={changeOpen} modal={open && !width}>
       <DialogTrigger asChild>
@@ -240,7 +333,12 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
           }}
           onOpenAutoFocus={(event) => {
             event.preventDefault();
-            input.current?.focus({ preventScroll: true });
+            const position = readingPosition.current;
+            const target = position?.focused?.isConnected ? position.focused : input.current;
+
+            readingPosition.current = undefined;
+            if (position && log.current) log.current.scrollTop = position.top;
+            target?.focus({ preventScroll: true });
           }}
           onKeyDown={(event) => event.stopPropagation()}
           onClick={(event) => event.stopPropagation()}
@@ -261,7 +359,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
             </Button>
           </div>
 
-          <div role='log' ref={log} className='min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-3'>
+          <div role='log' ref={attachLog} className='min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-3'>
             {chat.turns.length === 0 && !chat.pending && !chat.error && (
               <div className='flex flex-wrap gap-2'>
                 {[t('document.aiMeeting.chat.decisions'), t('document.aiMeeting.chat.followUps')].map((suggestion) => (
@@ -281,52 +379,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
                 ))}
               </div>
             )}
-            {chat.turns.map((turn) => {
-              const { question, reply, request_id: id, skill } = turn;
-
-              return (
-                <div key={id} className='chat-message flex min-w-0 flex-col gap-2'>
-                  <HumanQuestionBubble name={name}>{question}</HumanQuestionBubble>
-                  <Answer text={reply.sources.length ? reply.answer : t('document.aiMeeting.chat.insufficient')} />
-                  {!reply.complete && <p className='text-xs text-text-secondary'>{t('document.aiMeeting.chat.partial')}</p>}
-                  <div className='flex flex-wrap gap-1.5'>
-                    {reply.sources.map((source, number) => {
-                      const label = [
-                        t(`document.aiMeeting.tab.${source.meeting_section}` as const),
-                        source.speaker?.name,
-                        formatTimestamp(source.speaker?.start_seconds ?? undefined),
-                      ].filter(Boolean).join(' · ');
-
-                      return (
-                        <Button
-                          key={source.block_id}
-                          type='button'
-                          size='sm'
-                          variant='outline'
-                          className='max-w-full gap-1 px-2 text-xs'
-                          disabled={!!chat.pending}
-                          onClick={() => void chat.authorize(turn, source, () => reveal(source))}
-                        >
-                          <span className='text-text-secondary'>{number + 1}</span>
-                          <TemplateLabel>{label}</TemplateLabel>
-                        </Button>
-                      );
-                    })}
-                    {reply.sources.length > 0 && (
-                      <Button
-                        type='button' size='icon' variant='ghost' aria-label={t('button.copy')} title={t('button.copy')}
-                        onClick={() => void copyAnswer(reply.answer)}
-                      >
-                        <CopyIcon className='h-5 w-5 text-icon-secondary' aria-hidden />
-                      </Button>
-                    )}
-                  </div>
-                  {skill && reply.complete && reply.sources.length > 0 && renderSkillActions?.(
-                    skill, reply, id, () => chat.authorize(turn, reply.sources[0])
-                  )}
-                </div>
-              );
-            })}
+            {chat.turns.length > 0 && <div ref={attachHistory} />}
             {asking && <HumanQuestionBubble name={name}>{chat.draft.trim()}</HumanQuestionBubble>}
           </div>
 
@@ -384,6 +437,16 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
           </div>
         </DialogPrimitive.Content>
       </DialogPortal>
+      {open && historyHost && createPortal(
+        <MeetingChatPendingContext.Provider value={pending}>
+          <MeetingTaskDestinationContext.Provider value={chat.lastDestination}>
+            <div className='space-y-4' onKeyDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>
+              {history}
+            </div>
+          </MeetingTaskDestinationContext.Provider>
+        </MeetingChatPendingContext.Provider>,
+        historyHost
+      )}
     </Dialog>
   );
 });

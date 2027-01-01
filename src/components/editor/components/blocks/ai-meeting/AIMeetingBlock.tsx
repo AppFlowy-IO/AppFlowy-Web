@@ -467,10 +467,13 @@ export const AIMeetingBlock = memo(
                   key={`chat:${chatKey}`}
                   ref={chatRef}
                   onOpenChange={setChatOpen}
-                  renderSkillActions={(skill, reply, requestId, authorize) => (
+                  renderSkillActions={(skill, reply, requestId, authorize, question) => (
                     <MeetingSkillActions
                       key={requestId}
                       requestId={requestId}
+                      question={question}
+                      meetingTitle={displayTitle}
+                      meetingContext={mentionContext}
                       workspaceId={workspaceId}
                       sourceId={sourceId}
                       skill={skill}

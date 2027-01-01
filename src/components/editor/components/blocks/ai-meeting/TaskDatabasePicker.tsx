@@ -14,15 +14,18 @@ import { cn } from '@/lib/utils';
 
 interface Props {
   value: string;
+  label?: string;
+  location?: boolean;
   choices: { value: string; label: string }[];
   disabled: boolean;
   onChange: (value: string) => void;
 }
 
-/** Filter the already loaded catalog. Only selecting a destination triggers schema validation. */
-export function TaskDatabasePicker({ value, choices, disabled, onChange }: Props) {
+/** Filter visible destinations locally. Keep long lists scrollable in the chat panel. */
+export function TaskDatabasePicker({ value, choices, disabled, onChange, label, location }: Props) {
   const { t } = useTranslation();
   const id = useId();
+  const placeholder = t(location ? 'document.aiMeeting.databaseTasks.searchLocations' : 'settings.meetingNotes.search');
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const first = useRef<HTMLDivElement>(null);
@@ -34,7 +37,7 @@ export function TaskDatabasePicker({ value, choices, disabled, onChange }: Props
   return (
     <div className='flex min-w-0 flex-col'>
       <Label htmlFor={id} className='mb-2 font-normal text-text-secondary sm:mb-1'>
-        {t('document.aiMeeting.databaseTasks.destination')}
+        {label ?? t('document.aiMeeting.databaseTasks.destination')}
       </Label>
       <DropdownMenu modal={false} onOpenChange={(open) => { if (!open) setQuery(''); }}>
         <DropdownMenuTrigger ref={trigger} asChild>
@@ -42,7 +45,7 @@ export function TaskDatabasePicker({ value, choices, disabled, onChange }: Props
             type='button'
             variant='outline'
             id={id}
-            data-testid='task-destination'
+            data-testid={location ? 'task-destination-parent' : 'task-destination'}
             data-value={value}
             aria-describedby={id + '-value'}
             disabled={disabled}
@@ -55,7 +58,7 @@ export function TaskDatabasePicker({ value, choices, disabled, onChange }: Props
         <DropdownMenuContent
           align='start'
           aria-labelledby={id}
-          className='flex w-[var(--radix-dropdown-menu-trigger-width)] min-w-0 flex-col gap-2 overflow-hidden'
+          className='flex max-h-[var(--radix-dropdown-menu-content-available-height)] w-[var(--radix-dropdown-menu-trigger-width)] min-w-0 flex-col gap-2 overflow-hidden'
           onFocus={(event) => {
             if (event.target !== event.currentTarget) return;
             event.preventDefault();
@@ -69,8 +72,8 @@ export function TaskDatabasePicker({ value, choices, disabled, onChange }: Props
         >
           <SearchInput
             inputRef={search}
-            aria-label={t('settings.meetingNotes.search')}
-            placeholder={t('settings.meetingNotes.search')}
+            aria-label={placeholder}
+            placeholder={placeholder}
             className='shrink-0 max-sm:h-10'
             value={query}
             onChange={(event) => setQuery(event.target.value)}

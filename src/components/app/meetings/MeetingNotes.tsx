@@ -1,6 +1,5 @@
 import { useContext, useDeferredValue, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { v5 as uuidv5 } from 'uuid';
 
 import { useMeetingAggregate } from '@/application/integrations/meeting-aggregate';
 import {
@@ -8,8 +7,6 @@ import {
   type MeetingDestination,
   openPrivateMeetingDatabase,
 } from '@/application/integrations/meeting-settings';
-import { moveDatabaseRow } from '@/application/services/js-services/http/move-database-row-api';
-import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_meeting.svg';
 import { notify } from '@/components/_shared/notify';
 import { useAppOperations } from '@/components/app/app.hooks';
@@ -17,11 +14,11 @@ import { useMeetingDatabaseCreation } from '@/components/app/hooks/useMeetingDat
 import { useServerInfoState } from '@/components/app/hooks/useServerInfo';
 import { MeetingDatabaseDialog } from '@/components/app/settings/MeetingDatabaseDialog';
 import { DatabaseToolbarSearch } from '@/components/database/components/conditions/DatabaseSearchAction';
+import { GridRowMove } from '@/components/database/components/grid/controls/grid-row-move';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { RowPeekOrderContext, type RowPeekOrder } from '@/components/database/row-peek/RowPeekOrder';
 import { MeetingRecorderContext } from '@/components/editor/components/blocks/ai-meeting/MeetingRecorderContext';
 import { Button } from '@/components/ui/button';
-import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 import { meetingGridOptions } from './meeting-grid-options';
 import { isField, sortSetting } from './meeting-query';
@@ -61,7 +58,7 @@ export function MeetingNotes(props: Props) {
 function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvision }: Props & { canProvision: boolean }) {
   const { t } = useTranslation();
   const { enabled: canCreate } = useMeetingDatabaseCreation();
-  const { toView } = useAppOperations();
+  const { toView, loadViewMeta } = useAppOperations();
   const peekLayout = useRowPeekLayout();
   const { snapshot, update, ready, failed, synced } = useMeetingAggregate(workspaceId, true);
   const [peekOrder, setPeekOrder] = useState<RowPeekOrder>();
@@ -86,7 +83,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
     local || failed || !canProvision ? 'local' : synced ? 'paged' : 'waiting'
   );
   const indexed = useMeetingSearch(workspaceId, needle, source.searchScope, synced);
-  const groups = useMeetingQuery(source.rows, snapshot, needle, indexed.matches);
+  const { groups, grouping } = useMeetingQuery(source.rows, snapshot, needle, indexed.matches);
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -124,36 +121,43 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const move = async (row: MeetingRecord, destination: Extract<MeetingDestination, { kind: 'database' }>) => {
     // Both operations require a writable, unlocked source. A move also needs Cloud.
     if (!row.canTrash || row.databaseId === destination.databaseId || request.current) return;
-    const server = getCloudBaseURL();
-    const session = captureTokenSession();
+    const operation = new GridRowMove();
     const controller = new AbortController();
-    const current = () => !controller.signal.aborted && isTokenSessionCurrent(session) && getCloudBaseURL() === server;
+    const current = () => !controller.signal.aborted && operation.isCurrent();
 
     request.current = controller;
     setMoving(true);
     try {
       if (peekLayout && !(await peekLayout.prepareNavigation())) return;
       if (!current()) return;
-      const active = recorder?.getSnapshot().active;
-
-      if (!isOnline() || (active && active.viewId === uuidv5('document_id', row.rowId))) {
+      if (!loadViewMeta) {
         notify.error(t('meetings.moveError'));
         return;
       }
 
-      const result = await moveDatabaseRow(workspaceId, row, destination, session, controller.signal);
+      // The peek commits locally. Grid drains those edits and rechecks the
+      // source tab, container, permissions and recorder before dispatch.
+      const result = await operation.submit(
+        { workspaceId, databaseId: row.databaseId, viewId: row.viewId, rowId: row.rowId, loadViewMeta },
+        destination,
+        controller.signal,
+        (documentId) => recorder?.getSnapshot().active?.viewId === documentId
+      );
 
       if (!current()) return;
-      // Preserve selected sources and any existing tab for the destination.
-      update(({ sources }) => sources[result.database_id] ? {} : { sources: { [result.database_id]: result.view_id } });
-      source.refreshMove(row.databaseId, destination.databaseId);
-      if (result.omitted_field_ids.length) notify.warning(t('meetings.moveOmitted'));
-    } catch {
-      if (current()) {
+      if (result === 'failed' || result === 'unconfirmed') {
         // A lost HTTP response can still mean Cloud committed the move.
-        source.refreshMove(row.databaseId, destination.databaseId);
+        if (result === 'unconfirmed') source.refreshMove(row.databaseId, destination.databaseId);
         notify.error(t('meetings.moveError'));
+        return;
       }
+
+      // Preserve selected sources and any existing tab for the destination.
+      update(({ sources }) => sources[destination.databaseId] ? {} : { sources: { [destination.databaseId]: destination.id } });
+      source.refreshMove(row.databaseId, destination.databaseId);
+      if (result === 'omitted') notify.warning(t('meetings.moveOmitted'));
+    } catch {
+      if (current()) notify.error(t('meetings.moveError'));
     } finally {
       request.current = undefined;
       if (!controller.signal.aborted) setMoving(false);
@@ -238,7 +242,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
         {groups && groups.length > 0 ? (
           <MeetingTable
             groups={groups}
-            paging={source.paging}
+            paging={source.paging && { ...source.paging, grouping }}
             sources={source.sources}
             searching={!!needle.trim()}
             snapshot={snapshot}

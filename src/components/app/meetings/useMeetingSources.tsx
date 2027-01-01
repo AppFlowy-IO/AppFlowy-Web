@@ -106,6 +106,7 @@ export function useMeetingSources(
   const [snapshots, setSnapshots] = useState(() => new Map<string, SourceState>());
   const [rowsBySource, setRowsBySource] = useState(() => new Map<string, MeetingRecord[]>());
   const [moveVersion, setMoveVersion] = useState(0);
+  const movedSources = useRef(new Set<string>());
   const [attempts, setAttempts] = useState(() => new Map<string, number>());
   const [openSource, setOpenSource] = useState<OpenSource>();
   const retain = useCallback((source: OpenSource) => {
@@ -265,6 +266,29 @@ export function useMeetingSources(
     keys.forEach((key) => publish(key));
   }, [publish]);
 
+  // A different peek can open while the move is in flight. Refresh against
+  // the current layout and defer remounting its editor until it releases the host.
+  useEffect(() => {
+    const pending = movedSources.current;
+
+    if (!pending.size) return;
+    if (refreshPages) {
+      pending.clear();
+      refreshPages();
+      return;
+    }
+
+    const keys: string[] = [];
+
+    for (const id of pending) {
+      if (openSource?.databaseId === id && openSource.viewId === links[id]) continue;
+      pending.delete(id);
+      if (links[id]) keys.push(JSON.stringify([workspaceId, id, links[id]]));
+    }
+
+    if (keys.length) retrySources(keys);
+  }, [moveVersion, openSource, refreshPages, links, workspaceId, retrySources]);
+
   // Database memoizes a failed row download for its lifetime. Reopen only
   // these sources, leaving live siblings and permission denials alone.
   const retryIds = failedDownloads.length ? JSON.stringify(failedDownloads) : '';
@@ -380,12 +404,9 @@ export function useMeetingSources(
 
   return {
     rows,
-    // The server has moved the row. Revalidate every loaded page, or remount
-    // just the two affected live sources for a local sort, filter or search.
     refreshMove: (from: string, to: string) => {
+      movedSources.current.add(from).add(to);
       setMoveVersion((value) => value + 1);
-      if (refreshPages) refreshPages();
-      else retrySources([from, to].filter((id) => links[id]).map((id) => JSON.stringify([workspaceId, id, links[id]])));
     },
     // Removals, relinks and permission changes invalidate indexed matches.
     // Row edits, grouping and column resizes keep the same search scope.
@@ -393,7 +414,6 @@ export function useMeetingSources(
     sources: locations,
     paging: pages && {
       more: pages.loading || pages.failed ? undefined : pages.more,
-      loadedRows: rows.length,
       hasMore: !!pages.cursor,
       loadingMore: pages.loadingMore,
     },

@@ -115,8 +115,9 @@ export function useMeetingQuery(
   }, [offload, criteria, rows]);
 
   return useMemo(() => {
-    if (!offload) return queryMeetings(rows, ...criteria);
-    if (result?.criteria !== criteria) return;
-    return result.rows === rows ? result.groups : refreshGroups(result.groups, rows);
+    if (!offload) return { groups: queryMeetings(rows, ...criteria), grouping: false };
+    if (result?.criteria !== criteria) return { groups: undefined, grouping: true };
+    if (result.rows === rows) return { groups: result.groups, grouping: false };
+    return { groups: refreshGroups(result.groups, rows), grouping: true };
   }, [offload, rows, criteria, result]);
 }

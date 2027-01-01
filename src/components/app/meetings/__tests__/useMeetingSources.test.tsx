@@ -263,6 +263,29 @@ function pagedMeetings(first = fixture('First'), second = fixture('Second')) {
   return { first, second, page };
 }
 
+it('defers the local move refresh for an editor opened while the move was in flight', async () => {
+  const from = fixture('Sales');
+  const to = fixture('Team');
+
+  render(<Host links={{ ...from.links, ...to.links }} />);
+  await waitFor(() => expect(result.rows).toHaveLength(2));
+  const { refreshMove } = result;
+
+  await act(() => result.peek(result.rows.find((row) => row.rowId === to.rowId)!));
+  const draft = screen.getByRole('textbox');
+
+  fireEvent.change(draft, { target: { value: 'Unsaved text' } });
+  act(() => refreshMove(from.databaseId, to.databaseId));
+  await waitFor(() => expect(mockCleanup).toHaveBeenCalledWith(from.databaseId));
+  expect(mockCleanup).not.toHaveBeenCalledWith(to.databaseId);
+  expect(screen.getByDisplayValue('Unsaved text')).toBe(draft);
+
+  fireEvent.click(screen.getByText('Close editor'));
+  await waitFor(() => expect(mockCleanup).toHaveBeenCalledWith(to.databaseId));
+  await waitFor(() => expect(result.rows).toHaveLength(2));
+  expect(mockLoad.mock.calls.filter(([id]) => id === to.viewId)).toHaveLength(2);
+});
+
 it('refreshes the moved identity in place without opening either database or losing its sibling', async () => {
   const { first, second, page } = pagedMeetings();
 

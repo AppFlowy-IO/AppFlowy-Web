@@ -56,6 +56,8 @@ describe('Flutter meeting HTTP contract', () => {
     http.onPost(matchCloudPath(endpoint + '/source')).reply(200, { code: 0, data: { block_id: 'passage' } });
     await expect(meetingChatClient.ask('workspace', question, signal)).resolves.toEqual(reply);
     await expect(meetingChatClient.checkSource('workspace', question, source, signal)).resolves.toBe(true);
+    expect(http.history.post[0].params).toEqual({ agent: 1 });
+    expect(http.history.post[1].params).toBeUndefined();
     expect(http.history.post.map((request) => JSON.parse(request.data))).toEqual([
       question, { ...question, block_id: 'passage', revision: 'rev' },
     ]);
@@ -76,6 +78,7 @@ describe('Flutter meeting HTTP contract', () => {
     http.onPost(matchCloudPath(endpoint)).replyOnce(200, { code: 0, data: reply });
     http.onGet(matchCloudPath(endpoint + '/history')).reply(200, { code: 0, data: history });
     await expect(meetingChatClient.ask('workspace', question, signal)).resolves.toEqual(reply);
+    expect(http.history.post[0].params).toBeUndefined();
     await expect(meetingChatClient.history('workspace', scope, signal)).resolves.toEqual(history);
     http.onPost(matchCloudPath(endpoint)).reply(200, { code: 0, data: { ...reply, sources: [] } });
     await expect(meetingChatClient.ask('workspace', question, signal)).rejects.toThrow('Invalid meeting chat response');

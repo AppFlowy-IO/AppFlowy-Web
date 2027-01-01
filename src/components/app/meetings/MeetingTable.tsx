@@ -62,7 +62,7 @@ interface Props extends ViewProps {
   groups: MeetingGroup[];
   sources: MeetingSource[];
   searching: boolean;
-  paging?: { more?: () => void; loadedRows: number; hasMore: boolean; loadingMore: boolean };
+  paging?: { more?: () => void; grouping: boolean; hasMore: boolean; loadingMore: boolean };
   peek: (row: MeetingRecord) => Promise<void>;
   onPeekOrder?: (order: MeetingPeekOrder) => void;
   trash: (row: MeetingRecord) => Promise<void>;
@@ -479,10 +479,10 @@ export const MeetingTable = memo(function MeetingTable({
   const count = groups.reduce((total, group) => total + (folded(group.id) ? 0 : group.rows.length), 0);
   const [revealing, reveal] = useTransition();
   const loadingMore = paging?.loadingMore ?? revealing;
-  // Large lists keep the previous groups while the worker sorts an incoming page.
-  // Wait for its rows (including collapsed groups) before checking the old scroll position.
+  // A moved row can appear on both sides of a cursor. Only the query knows
+  // when grouping has finished, since it also deduplicates overlapping pages.
   const hasMore = paging ? paging.hasMore : count > limit;
-  const grouped = !paging || groups.reduce((sum, group) => sum + group.rows.length, 0) === paging.loadedRows;
+  const grouped = !paging?.grouping;
   const more = paging?.more;
   const canLoadMore = hasMore && grouped && (!paging || !!more);
   const loadAtEnd = useCallback(() => {

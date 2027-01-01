@@ -11,6 +11,7 @@ import { detectedTranscriptLanguage } from './transcription-result';
 import { acquireTranscription, hasActiveTranscription, releaseTranscription } from './transcription-session';
 
 export type MeetingAudioSource = 'microphone' | 'meeting';
+export type MeetingUsageStop = 'usageReportFailed' | 'quotaStopped';
 export type TranscriptionState = 'starting' | 'recording' | 'paused' | 'resuming' | 'stopping' | 'idle';
 
 export interface MeetingTurn {
@@ -96,6 +97,7 @@ export class MeetingTranscription {
       onReady?: () => Promise<void>;
       onTranscript: (text: string, turnOrder?: number, turn?: MeetingTurn) => void;
       onError: (error: unknown, recoverable?: boolean) => void;
+      onUsageStop: (reason: MeetingUsageStop) => void;
       onPendingDuration: (seconds: number, failure?: unknown) => void;
     }
   ) {}
@@ -235,9 +237,7 @@ export class MeetingTranscription {
       await this.context.resume();
       this.assertOpen();
       this.startedAt = Date.now();
-      this.billingTimer = setInterval(() => {
-        void this.reportUsage().catch(() => this.stop());
-      }, 60_000);
+      this.billingTimer = setInterval(() => this.reportWhileActive(), 60_000);
       this.callbacks.onState('recording');
     } catch (error) {
       await this.stop();
@@ -339,7 +339,7 @@ export class MeetingTranscription {
     this.pausedAt = Date.now();
     this.setAudioEnabled(false);
     this.callbacks.onState('paused');
-    void this.reportUsage().catch(() => this.stop());
+    this.reportWhileActive();
   }
 
   async resume() {
@@ -568,6 +568,18 @@ export class MeetingTranscription {
 
   private get unreportedSeconds() {
     return Math.ceil(this.elapsedMs / 1000) - this.reportedSeconds;
+  }
+
+  private reportWhileActive() {
+    void this.reportUsage().catch((error: unknown) => {
+      // Stop also awaits an in-flight report. Only the first failure that
+      // actually ends capture should announce an automatic stop.
+      if (this.closed) return;
+      const quota = error instanceof MeetingRecordingError && error.code === 'quotaExceeded';
+
+      this.callbacks.onUsageStop(quota ? 'quotaStopped' : 'usageReportFailed');
+      void this.stop();
+    });
   }
 
   private reportUsage() {
