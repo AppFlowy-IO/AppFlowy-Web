@@ -75,7 +75,10 @@ export const ImageBlock = memo(
     const pendingElsewhere =
       pending_upload_id && !dataUrl && !data.upload_error && (data.source !== 'upload' || !localUrl);
     const isUploading = activelyUploading || Boolean(pendingElsewhere);
-    const hasImage = Boolean(url || renderedLocalUrl);
+    // Full screen must follow the same preview as the toolbar while the
+    // upload is pending and when its remote URL arrives.
+    const previewUrl = renderedLocalUrl || url;
+    const hasImage = Boolean(previewUrl);
     const needRetry = Boolean((retry_local_url || data.upload_error || pending_upload_id) && !dataUrl && !isUploading);
 
     const containerRef = useRef<HTMLDivElement>(null);
@@ -138,7 +141,7 @@ export const ImageBlock = memo(
       element?.addEventListener(IMAGE_ACTION_EVENT, listener);
       return () => element?.removeEventListener(IMAGE_ACTION_EVENT, listener);
     }, [editor, blockId, readOnly]);
-    useEffect(() => setAction(undefined), [dataUrl, readOnly]);
+    useEffect(() => setAction(undefined), [previewUrl, readOnly]);
     useEffect(() => {
       if (!focusCaption || (!readOnly && typeof data.caption !== 'string')) return;
       if (!readOnly) captionRef.current?.focus();
@@ -400,12 +403,12 @@ export const ImageBlock = memo(
             }}
           />
         )}
-        {action === 'fullscreen' && url && (
+        {action === 'fullscreen' && previewUrl && (
           <Suspense>
             <GalleryPreview
               workspaceId={workspaceId}
               viewId={viewId}
-              images={[{ src: renderedLocalUrl || url }]}
+              images={[{ src: previewUrl }]}
               previewIndex={0}
               open
               onClose={() => setAction(undefined)}
