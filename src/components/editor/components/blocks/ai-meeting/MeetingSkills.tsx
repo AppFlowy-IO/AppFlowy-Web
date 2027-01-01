@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import type { MeetingSkill } from '@/application/services/js-services/http/meeting-chat-api';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
+import { ViewLayout } from '@/application/types';
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as EditIcon } from '@/assets/icons/edit.svg';
 import { ReactComponent as EvaIcon } from '@/assets/icons/eva.svg';
@@ -11,6 +12,7 @@ import { ReactComponent as MinusIcon } from '@/assets/icons/minus.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { ReactComponent as TemplateIcon } from '@/assets/icons/template.svg';
 import { SupportMenu } from '@/components/_shared/help/Help';
+import { ViewIcon } from '@/components/_shared/view-icon';
 import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -104,7 +106,7 @@ export function EvaButton({ onAsk, expanded }: { onAsk: () => void; expanded?: b
 
   return (
     <SkillButton round shortcut hideTooltip={expanded} label={t('document.aiMeeting.chat.pageLaunch')} onClick={onAsk}>
-      <EvaIcon className='h-5 w-5' aria-hidden />
+      <ViewIcon layout={ViewLayout.AIChat} size='small' aria-hidden />
     </SkillButton>
   );
 }

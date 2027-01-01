@@ -4,7 +4,9 @@ import { createRef, type ComponentProps } from 'react';
 import translations from '@/@types/translations/en.json';
 import { type MeetingChatAnswer, type MeetingChatClient, meetingChatClient } from '@/application/services/js-services/http/meeting-chat-api';
 import type { YjsEditor } from '@/application/slate-yjs';
+import { ViewLayout } from '@/application/types';
 import Help from '@/components/_shared/help/Help';
+import * as ViewIcons from '@/components/_shared/view-icon/ViewIcon';
 import { MeetingChatPeekProvider, useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
 
 import { AIMeetingChat, type AIMeetingChatHandle } from '../AIMeetingChat';
@@ -834,6 +836,20 @@ describe('Eva page launcher', () => {
     client.ask.mockResolvedValue(pageReply);
   });
   afterEach(() => { jest.restoreAllMocks(); });
+
+  it.each(['page', 'meeting'])('uses the sidebar chat icon in the floating %s launcher', (kind) => {
+    // Jest maps every SVG to the same stub, so identify the layout requested from ViewIcon.
+    const { ViewIcon } = ViewIcons;
+
+    jest.spyOn(ViewIcons, 'ViewIcon').mockImplementation((props) => <ViewIcon {...props} data-layout={props.layout} />);
+    const meeting = kind === 'meeting' ? { id: 'meeting', anchor: document.body, run: jest.fn() } : undefined;
+
+    render(<MeetingChatPeekProvider><PageEva {...scope} meeting={meeting} /></MeetingChatPeekProvider>);
+    const icon = launcher().querySelector('svg');
+
+    expect(icon?.getAttribute('data-layout')).toBe(String(ViewLayout.AIChat));
+    expect(icon?.getAttribute('aria-hidden')).toBe('true');
+  });
 
   it('keeps Get support out of the open Eva header and restores it on pages without Eva', async () => {
     const support = { name: translations.questionBubble.help };
