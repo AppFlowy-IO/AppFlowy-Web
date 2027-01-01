@@ -115,7 +115,7 @@ const view = () => <MeetingNotes workspaceId='workspace' busy={false} onCreate={
 
 const sourceView = (id: string) => ({
   view_id: id, name: 'Roadmap', layout: ViewLayout.Grid, parent_view_id: id === 'tab' ? 'folder' : 'workspace',
-  extra: { database_id: 'db', is_database_container: id === 'folder' },
+  extra: { database_id: id === 'target-tab' ? 'target' : 'db', is_database_container: id === 'folder' },
 });
 
 const originalResizeObserver = global.ResizeObserver;
@@ -343,7 +343,7 @@ it('waits for the committed draft to sync and leaves the source mounted if drain
   expect(moveDatabaseRow).not.toHaveBeenCalled();
 });
 
-it.each(['tab', 'folder'])('checks the authoritative source %s lock after pending edits drain', async (locked) => {
+it.each(['tab', 'folder', 'target-tab'])('checks the authoritative %s lock after pending edits drain', async (locked) => {
   mockWritable = true;
   mockLoadViewMeta.mockImplementation(async (id: string) => ({ ...sourceView(id), is_locked: id === locked }));
   render(view());

@@ -13,6 +13,7 @@ import {
 import { EventType, on } from '@/application/session/event';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import { determineErrorType, ErrorType } from '@/application/utils/error-utils';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 
 type Pending = 'loading' | 'asking' | 'checking' | 'clearing';
 type ChatError = 'unavailable' | 'failed' | 'historyChanged' | 'historyFailed';
@@ -34,10 +35,12 @@ export function useMeetingChat(
   workspaceId: string,
   sourceId: string,
   meetingBlockId: string,
-  open: boolean
+  ownsChat: boolean,
+  suspended: boolean
 ) {
   // The owner changes with the login. The editor remounts this chat when the scope changes.
   const [session] = useState(captureTokenSession);
+  const blocked = useLatest(suspended);
   const scope = useMemo(() => ({
     source_id: sourceId,
     meeting_block_id: meetingBlockId,
@@ -76,8 +79,10 @@ export function useMeetingChat(
   // Another meeting can take the side panel without firing this trigger's
   // close handler. Cancel in-flight work and release the previous private text.
   useLayoutEffect(() => {
-    if (!open) reset();
-  }, [open, reset]);
+    if (!ownsChat) reset();
+    else if (!isTokenSessionCurrent(session)) reset('unavailable');
+    else if (suspended && (pending === 'checking' || pending === 'asking')) cancel();
+  }, [ownsChat, session, suspended, pending, reset, cancel]);
 
   function checkSession() {
     if (session.userId && isTokenSessionCurrent(session)) return true;
@@ -86,7 +91,7 @@ export function useMeetingChat(
   }
 
   useEffect(() => {
-    if (!open) return;
+    if (!ownsChat) return;
     // A different tab can log out or switch users without unmounting this editor.
     const invalidate = () => reset('unavailable');
     const changed = () => {
@@ -112,7 +117,7 @@ export function useMeetingChat(
       channel.current?.close();
       channel.current = undefined;
     };
-  }, [open, session, workspaceId, sourceId, meetingBlockId, reset]);
+  }, [ownsChat, session, workspaceId, sourceId, meetingBlockId, reset]);
 
   async function run(action: Pending, request: (signal: AbortSignal) => Promise<boolean>): Promise<boolean> {
     if (active.current || !checkSession()) return false;
@@ -176,6 +181,9 @@ export function useMeetingChat(
       : { ...scope, question, request_id: uuid(), history_version: current.version, ...(skill && { skill }) };
 
     retry.current = body;
+    // A skill can finish loading history while its editor is hidden. Keep the
+    // prompt and skill for Send once the source grants access again.
+    if (blocked.current) return false;
     const { history_version: version, ...reply } = await client.ask(workspaceId, body, signal);
 
     if (signal.aborted || !checkSession()) return false;

@@ -41,6 +41,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import { COPY_META, formatTimestamp, type TabKey } from './ai-meeting.utils';
 import { MeetingChatPendingContext, MeetingTaskDestinationContext, useMeetingChat } from './useMeetingChat';
+import { useMeetingPortalHost } from './useMeetingPortalHost';
 
 export type { MeetingSkill };
 
@@ -149,15 +150,15 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
   onOpenChange, renderSkillActions,
 }, ref) {
   const { t } = useTranslation();
-  const { open, width, setOpen } = useMeetingChatPeek();
+  const { open, ownsChat, suspended, width, setOpen } = useMeetingChatPeek();
   const trigger = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [focused, setFocused] = useState(false);
   const log = useRef<HTMLDivElement | null>(null);
-  const [historyHost, setHistoryHost] = useState<HTMLDivElement | null>(null);
+  const { host: historyHost, attach: attachHistory } = useMeetingPortalHost();
   const readingPosition = useRef<{ top: number; focused: HTMLElement | null }>();
   const name = useCurrentUserOptional()?.name || 'Anonymous';
-  const chat = useMeetingChat(client, workspaceId, sourceId, meetingBlockId, open);
+  const chat = useMeetingChat(client, workspaceId, sourceId, meetingBlockId, ownsChat, suspended);
   const prompt = t('document.aiMeeting.chat.prompt');
   const asking = chat.pending === 'asking';
   const lengthErrorId = useId();
@@ -173,6 +174,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
   }, [open, onOpenChange]);
 
   function changeOpen(next: boolean) {
+    if (suspended) return;
     if (next) chat.resume();
     setOpen(next);
   }
@@ -180,7 +182,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
   useImperativeHandle(ref, () => ({
     open: () => changeOpen(true),
     runSkill(question, skill) {
-      if (chat.pending) return;
+      if (suspended || chat.pending) return;
       setOpen(true);
       chat.resume(question, skill);
     },
@@ -234,22 +236,11 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
 
     log.current = node;
   }, []);
-  const attachHistory = useCallback((slot: HTMLDivElement | null) => {
-    if (!slot) {
-      historyHost?.remove();
-      return;
-    }
-
-    const host = historyHost ?? document.createElement('div');
-
-    if (host.parentNode !== slot) slot.appendChild(host);
-    if (!historyHost) setHistoryHost(host);
-  }, [historyHost]);
 
   // Typing only updates the composer. Citation clicks still use the current
   // layout and the latest authorized history version.
   const actions = useLatest({ authorize: chat.authorize, reveal, copyAnswer });
-  const pending = !!chat.pending;
+  const pending = suspended || !!chat.pending;
   const history = useMemo(() => chat.turns.map((turn) => {
     const { question, reply, request_id: id } = turn;
     const outcome = meetingOutcome(reply);
@@ -450,7 +441,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
           </div>
         </DialogPrimitive.Content>
       </DialogPortal>
-      {open && historyHost && createPortal(
+      {ownsChat && historyHost && createPortal(
         <MeetingChatPendingContext.Provider value={pending}>
           <MeetingTaskDestinationContext.Provider value={chat.lastDestination}>
             <div className='space-y-4' onKeyDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()}>

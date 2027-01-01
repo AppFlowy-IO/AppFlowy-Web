@@ -5,6 +5,7 @@ import translations from '@/@types/translations/en.json';
 import type { MeetingChatAnswer, MeetingChatClient } from '@/application/services/js-services/http/meeting-chat-api';
 import type { YjsEditor } from '@/application/slate-yjs';
 import { MeetingChatPeekProvider, useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
+import { PortalContainerContext } from '@/components/ui/portal-container';
 
 import { AIMeetingChat, type AIMeetingChatHandle } from '../AIMeetingChat';
 import { MeetingSkillActions } from '../MeetingSkillActions';
@@ -147,6 +148,53 @@ async function reviewSummary() {
 }
 
 describe('Private meeting questions', () => {
+  it.each([false, true])('only restores suspended drafts to their owner (account changed=%s)', async (changed) => {
+    const container = document.createElement('div');
+    const tree = (suspended: boolean) => (
+      <MeetingChatPeekProvider>
+        <PortalContainerContext.Provider value={{ container, suspended }}>
+          <AIMeetingChat
+            workspaceId='workspace' sourceId='row' meetingBlockId='meeting' title='Meeting'
+            contentRef={{ current: null }} showTab={showTab} client={client}
+            renderSkillActions={(skill, answer, requestId, authorize) => (
+              <MeetingSkillActions
+                editor={{} as YjsEditor} meetingBlockId='meeting' requestId={requestId} skill={skill}
+                reply={answer} readOnly={false} authorize={authorize} reveal={showTab}
+              />
+            )}
+          />
+        </PortalContainerContext.Provider>
+      </MeetingChatPeekProvider>
+    );
+
+    client.history.mockResolvedValueOnce({ version: 'v2', turns: [{ ...savedTurn, skill: 'detail' }] });
+    mockApply.mockReturnValue(true);
+    const view = render(tree(false));
+    const input = open();
+
+    fireEvent.click(await screen.findByRole('button', { name: skills.reviewSummary }));
+    fireEvent.change(screen.getByRole('textbox', { name: skills.replace }), { target: { value: 'Edited summary' } });
+    fireEvent.change(input, { target: { value: 'New unsent question' } });
+    view.rerender(tree(true));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByDisplayValue('Edited summary')).toBeNull();
+    expect(screen.queryByDisplayValue('New unsent question')).toBeNull();
+    mockCurrentSession = !changed;
+    view.rerender(tree(false));
+    if (changed) {
+      expect(screen.queryByDisplayValue('New unsent question')).toBeNull();
+      expect(screen.queryByDisplayValue('Edited summary')).toBeNull();
+      expect(screen.queryByText(savedTurn.question)).toBeNull();
+      expect(screen.getByRole('alert').textContent).toBe(translations.document.aiMeeting.chat.unavailable);
+    } else {
+      expect(screen.getByDisplayValue('New unsent question')).toBeTruthy();
+      expect(screen.getByDisplayValue('Edited summary')).toBeTruthy();
+    }
+
+    expect(client.history).toHaveBeenCalledTimes(1);
+    expect(client.ask).not.toHaveBeenCalled();
+  });
+
   it('shows one chat activity below the question while a reply is pending, including across a resize', async () => {
     const labels = translations.document.aiMeeting.chat;
     const before = window.innerWidth;

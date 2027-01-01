@@ -2525,6 +2525,7 @@
         "loadingTargets": "저장 위치를 찾는 중…",
         "searchLocations": "위치 검색",
         "membersFailed": "담당자 목록을 불러오지 못했습니다.",
+        "controlCharacters": "작업 제목과 저장 위치 이름에서 탭과 기타 제어 문자를 제거하세요.",
         "addTasks": "작업 추가",
         "publish": "후속 작업 저장",
         "visibility": "작업을 데이터베이스나 후속 문서에 저장하세요. 저장 위치에 접근할 수 있는 사용자는 작업과 회의 링크를 볼 수 있습니다.",

@@ -76,6 +76,7 @@ interface Props extends MeetingSource {
   locked?: boolean;
   included: boolean;
   onDemand: boolean;
+  pageRowIds?: string[];
   targetRowId?: string;
   publish: (id: string, snapshot?: SourceSnapshot) => void;
   retain: (source: Pick<Props, 'workspaceId' | 'databaseId' | 'viewId'>) => () => void;
@@ -260,6 +261,7 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
           <SourceProjection
             source={source}
             onDemand={props.onDemand}
+            pageRowIds={props.pageRowIds}
             targetRowId={props.targetRowId}
             id={props.id}
             publish={props.publish}
@@ -281,7 +283,7 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
   );
 }
 
-type RowProps = Pick<Props, 'id' | 'publish' | 'onDemand' | 'targetRowId'> & { source: MeetingSource; walkFailed: boolean };
+type RowProps = Pick<Props, 'id' | 'publish' | 'onDemand' | 'pageRowIds' | 'targetRowId'> & { source: MeetingSource; walkFailed: boolean };
 
 // A recheck withdraws the rows and their actions, but the host is still
 // mounted. Keep its empty snapshot until the first authorized row batch
@@ -297,7 +299,7 @@ function SourceProjection({ hidden, retrying, ...props }: RowProps & { hidden: b
   return hidden ? null : <SourceRows {...props} />;
 }
 
-function SourceRows({ source, id, publish, walkFailed, onDemand, targetRowId }: RowProps) {
+function SourceRows({ source, id, publish, walkFailed, onDemand, pageRowIds, targetRowId }: RowProps) {
   const { databaseId, viewId } = source;
   const db = useDatabase();
   const context = useDatabaseContext();
@@ -305,25 +307,27 @@ function SourceRows({ source, id, publish, walkFailed, onDemand, targetRowId }: 
   const recorder = useContext(MeetingRecorderContext);
   const lockPending = useContext(ViewPermissionPendingContext);
   const { blobPrefetchComplete } = useRowPassState(context);
-  const { cachedRowDocs, unavailableRowIds } = useBackgroundRowDocLoader(
-    !onDemand || !!targetRowId,
+  const { cachedRowDocs, unavailableRowIds, navigation } = useBackgroundRowDocLoader(
+    true,
     onDemand ? 'meeting-peek' : 'meeting-aggregate',
     'live',
-    targetRowId
+    onDemand ? { rowId: targetRowId } : undefined
   );
-  // Publish membership for previous/next. Otherwise peek navigation mounts a full
-  // filtered Grid selector, which can hydrate every sibling just to show the arrows.
-  const [navigation, setNavigation] = useState<ReturnType<typeof visibleRows>>();
 
-  useLayoutEffect(() => {
-    if (!onDemand) return;
-    const update = () => setNavigation(visibleRows(db, viewId));
+  usePublishRowOrders(navigation?.orders, onDemand);
+  const projected = useMemo(() => {
+    if (!navigation) return;
+    const ids = new Set(pageRowIds);
 
-    update();
-    databaseDoc.on('update', update);
-    return () => { databaseDoc.off('update', update); };
-  }, [onDemand, db, databaseDoc, viewId]);
-  usePublishRowOrders(navigation, onDemand);
+    if (targetRowId) ids.add(targetRowId);
+    const rows: { id: string }[] = [];
+
+    for (const id of ids) {
+      if (navigation.ids.has(id) && (id === targetRowId || rowMap?.[id])) rows.push({ id });
+    }
+
+    return rows;
+  }, [navigation, pageRowIds, targetRowId, rowMap]);
   const { users } = useMentionableUsersWithAutoFetch(true);
   const canTrash = Boolean(context.canWrite && !context.readOnly && deletePage && loadViewMeta);
   const read = useMemo(() => meetingRowReader(db, source, users, canTrash), [db, source, users, canTrash]);
@@ -390,7 +394,7 @@ function SourceRows({ source, id, publish, walkFailed, onDemand, targetRowId }: 
         return;
       }
 
-      const orders = onDemand ? navigation : visibleRows(db, viewId);
+      const orders = onDemand ? projected : visibleRows(db, viewId);
       const rows: MeetingRecord[] = [];
       const observed = new Set<YDoc>();
       // A failed bulk request falls back to loading rows individually. Report
@@ -400,8 +404,6 @@ function SourceRows({ source, id, publish, walkFailed, onDemand, targetRowId }: 
 
       for (const { id: rowId } of orders ?? []) {
         const live = rowMap?.[rowId];
-
-        if (onDemand && rowId !== targetRowId && !live) continue;
         const doc = hasRowConditionData(live) ? live : cachedRowDocs[rowId];
 
         if (live) observed.add(live);

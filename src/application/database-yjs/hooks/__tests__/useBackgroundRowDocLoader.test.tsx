@@ -225,16 +225,22 @@ describe('useBackgroundRowDocLoader', () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <DatabaseContext.Provider value={context}>{children}</DatabaseContext.Provider>
     );
-    const { rerender, unmount } = renderHook(
-      (id: string) => useBackgroundRowDocLoader(true, 'meeting-peek', 'live', id),
+    const { result, rerender, unmount } = renderHook(
+      (id: string) => useBackgroundRowDocLoader(true, 'meeting-peek', 'live', { rowId: id }),
       { wrapper, initialProps: 'meeting-32' }
     );
     const connected = () => ensureRow.mock.calls.map(([id]) => id);
 
     try {
       await waitFor(() => expect(connected()).toEqual(['meeting-32']));
+      const before = result.current.navigation;
+
+      expect(before?.ids.size).toBe(32);
       rerender('initial-row');
       await waitFor(() => expect(connected()).toEqual(['meeting-32', 'initial-row']));
+      expect(result.current.navigation).toBe(before);
+      act(() => { rowOrders.delete(0, 1); });
+      expect(result.current.navigation?.ids.has('initial-row')).toBe(false);
       expect(peekRowDocFromSeed).not.toHaveBeenCalled();
     } finally {
       unmount();

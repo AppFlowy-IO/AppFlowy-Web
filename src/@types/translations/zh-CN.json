@@ -1809,6 +1809,7 @@
         "loadingTargets": "正在查找保存位置…",
         "searchLocations": "搜索位置",
         "membersFailed": "无法加载负责人列表。",
+        "controlCharacters": "请移除任务标题和目标名称中的制表符及其他控制字符。",
         "addTasks": "添加任务",
         "publish": "保存跟进事项",
         "visibility": "将任务保存到数据库或跟进文档。有权访问目标位置的人可以看到任务和会议链接。",

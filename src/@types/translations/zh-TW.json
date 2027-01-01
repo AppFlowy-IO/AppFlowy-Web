@@ -1675,6 +1675,7 @@
         "loadingTargets": "正在尋找儲存位置…",
         "searchLocations": "搜尋位置",
         "membersFailed": "無法載入負責人清單。",
+        "controlCharacters": "請移除任務標題和目的地名稱中的定位字元及其他控制字元。",
         "addTasks": "新增任務",
         "publish": "儲存追蹤事項",
         "visibility": "將任務儲存至資料庫或追蹤文件。有權存取目標位置的人可以看到任務和會議連結。",

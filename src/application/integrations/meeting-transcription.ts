@@ -524,8 +524,9 @@ export class MeetingTranscription {
             if (info) this.callbacks.onPartial(this.partial, info);
             else this.callbacks.onPartial(this.partial);
             if (message.end_of_turn) {
-              // A late final for an earlier turn cannot acknowledge newer speech.
-              const covered = typeof end !== 'number' || end >= Math.round((this.unconfirmedAudioUntil - timeOffset) * 1000);
+              // An untimed final may belong to an earlier turn. A drained socket
+              // alone cannot confirm that the provider processed newer speech.
+              const covered = typeof end === 'number' && end >= Math.round((this.unconfirmedAudioUntil - timeOffset) * 1000);
 
               if (covered && !socket.bufferedAmount) this.unconfirmedAudioUntil = 0;
               this.flushPartial();

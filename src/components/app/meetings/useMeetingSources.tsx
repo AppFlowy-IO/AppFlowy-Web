@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { ErrorBoundary } from 'react-error-boundary';
 
 import { isDatabaseContainer } from '@/application/view-utils';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { useAppOutline, useAppTrash } from '@/components/app/app.hooks';
 import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
 import { useMentionableUsersWithAutoFetch } from '@/components/database/components/cell/person/useMentionableUsers';
@@ -163,6 +164,20 @@ export function useMeetingSources(
   }, [links, orphanedDraft]);
 
   const items = pages?.items;
+  // Retained editors may still have every row cached from a search. Only
+  // project live edits back onto the rows shown in the current pages.
+  const pageRowIds = useMemo(() => {
+    const ids = new Map<string, string[]>();
+
+    for (const { database_id, row_id } of items ?? []) {
+      const group = ids.get(database_id);
+
+      if (group) group.push(row_id);
+      else ids.set(database_id, [row_id]);
+    }
+
+    return ids;
+  }, [items]);
   const sources = useMeetingDatabaseLocations(workspaceId, outline, routes, !!items?.length);
   const pagedRows = useMemo(
     () =>
@@ -228,6 +243,7 @@ export function useMeetingSources(
         <MeetingSourceHost
           {...props}
           onDemand={!!pages}
+          pageRowIds={pageRowIds.get(databaseId)}
           targetRowId={pages && request?.key === key ? request.row.rowId : undefined}
         />
       </ErrorBoundary>
@@ -342,11 +358,18 @@ export function useMeetingSources(
     const { key, row, action, resolve, reject } = request;
     const state = snapshots.get(key);
     const current = rowsBySource.get(key)?.find((item) => item.rowId === row.rowId);
-    const valid =
-      key === JSON.stringify([workspaceId, row.databaseId, row.viewId]) &&
-      pagedRows?.some(
-        (item) => item.databaseId === row.databaseId && item.rowId === row.rowId && item.viewId === row.viewId
-      );
+    const linked = key === JSON.stringify([workspaceId, row.databaseId, row.viewId]) &&
+      links[row.databaseId] === row.viewId && (!selection || selection.has(row.databaseId));
+
+    // Next can be clicked before the first page arrives after clearing search.
+    if (linked && action === 'peek' && pages?.loading && !pagedRows?.length) return;
+    const listed = pagedRows?.find((item) => item.rowId === row.rowId);
+
+    // A saved search order can reach beyond the first chronological page.
+    // The source still checks access and live membership before opening the row.
+    const valid = linked && (listed
+      ? listed.databaseId === row.databaseId && listed.viewId === row.viewId
+      : action === 'peek' && !!pages?.cursor && !trashed.has(row.databaseId) && !trashed.has(row.viewId));
 
     // A retained host may still be publishing the previous row when a second row is requested.
     if (valid && (!state || (!current && (state.loading || (!state.failed && state.targetRowId !== row.rowId))) ||
@@ -385,22 +408,29 @@ export function useMeetingSources(
       },
       (error) => finish(() => reject(error))
     );
-  }, [request, snapshots, rowsBySource, workspaceId, pagedRows, refreshPages, openSource]);
+  }, [
+    request, snapshots, rowsBySource, workspaceId, pagedRows, refreshPages, openSource,
+    pages?.cursor, pages?.loading, links, selection, trashed,
+  ]);
 
+  // The order outlives the table when a search is cleared. Keep its row sequence,
+  // but resolve each visit through the currently mounted sources and read mode.
+  const live = useLatest({ workspaceId, act });
   // A second click on the same title or side-peek button joins the original action.
   // Keep the exclusive guard for destructive actions and unrelated requests.
-  const peek = (row: MeetingRecord) => {
+  const peek = useCallback((row: MeetingRecord) => {
+    if (live.current.workspaceId !== workspaceId) return Promise.reject(new Error('Meeting workspace changed'));
     const key = JSON.stringify([workspaceId, row.databaseId, row.viewId, row.rowId]);
 
     if (opening.current?.key === key) return opening.current.result;
-    if (pending.current) return act(row, 'peek');
-    const result = act(row, 'peek').finally(() => {
+    if (pending.current || opening.current) return Promise.reject(new Error('Another meeting action is in progress'));
+    const result = live.current.act(row, 'peek').finally(() => {
       if (opening.current?.result === result) opening.current = undefined;
     });
 
     opening.current = { key, result };
     return result;
-  };
+  }, [live, workspaceId]);
 
   return {
     rows,

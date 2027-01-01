@@ -3,12 +3,14 @@ import { Element, Node } from 'slate';
 import * as Y from 'yjs';
 
 import translations from '@/@types/translations/en.json';
+import { ERROR_CODE } from '@/application/constants';
 import type { MeetingChatAnswer } from '@/application/services/js-services/http/meeting-chat-api';
 import { getView } from '@/application/services/js-services/http/view-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
 import { createBlock, deleteBlock, getBlock, getChildrenArray, initializeDocumentStructure, updateBlockParent } from '@/application/slate-yjs/utils/yjs';
 import { BlockType, ViewLayout, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { PortalContainerContext } from '@/components/ui/portal-container';
 
 import { applyAudioTranscript, initializeMeetingSections } from '../ai-meeting.import';
 import { reviewMeetingEdit } from '../meeting-skill-drafts';
@@ -604,6 +606,38 @@ describe('Database task review', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it('keeps a pasted title editable and blocks control characters before submitting', async () => {
+    render(<MeetingSkillActions {...fresh('Add tasks to Backlog')} />);
+    await screen.findByText(labels.named);
+    click(labels.editTasks);
+    const title = await screen.findByLabelText(labels.task);
+
+    fireEvent.change(title, { target: { value: 'Draft\troadmap' } });
+    expect(title.getAttribute('aria-invalid')).toBe('true');
+    expect(screen.getByText(labels.controlCharacters)).toBeTruthy();
+    expect(screen.getByRole('button', { name: labels.confirmAction }).disabled).toBe(true);
+    expect(publish).not.toHaveBeenCalled();
+    fireEvent.change(title, { target: { value: 'Draft roadmap' } });
+    click(labels.confirmAction);
+    await screen.findByRole('link', { name: labels.open });
+    expect(publish.mock.calls[0][0].tasks[0].title).toBe('Draft roadmap');
+  });
+
+  it('lets the reviewer correct a rejected first submission without replaying an invalid payload', async () => {
+    publish.mockRejectedValueOnce({ code: ERROR_CODE.INVALID_REQUEST, message: 'private diagnostics' });
+    render(<MeetingSkillActions {...fresh('Add tasks to Backlog')} />);
+    await screen.findByText(labels.named);
+    click(labels.confirmAction);
+    const title = await screen.findByLabelText(labels.task);
+
+    expect(screen.getByRole('alert').textContent).not.toContain('private diagnostics');
+    expect(title.matches(':disabled')).toBe(false);
+    fireEvent.change(title, { target: { value: 'Corrected title' } });
+    click(labels.confirmAction);
+    await screen.findByRole('link', { name: labels.open });
+    expect(publish.mock.calls[1][0].tasks[0].title).toBe('Corrected title');
+  });
+
   it('keeps a pending save and its identical retry when the next answer arrives', async () => {
     const props = fresh('Add tasks to Backlog');
     let reject!: (error: Error) => void;
@@ -780,6 +814,9 @@ describe('Database task review', () => {
     render(<MeetingSkillActions {...fresh('Create a follow-up document')} />);
     await screen.findByTestId('task-destination-parent');
     await choose('task-destination-parent', 'Team');
+    fireEvent.change(screen.getByLabelText(labels.documentName), { target: { value: 'Friday\tplan' } });
+    expect(screen.getByText(labels.controlCharacters)).toBeTruthy();
+    expect(screen.getByRole('button', { name: labels.confirmCreate }).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(labels.documentName), { target: { value: 'Friday' } });
     expect(screen.getByText('Should I create “Friday” under “Team” with this checklist?')).toBeTruthy();
     click(labels.decline);
@@ -1017,6 +1054,26 @@ describe('Database task review', () => {
     ]);
   });
 
+  it('restores a task dialog draft when the row passes a permission recheck', async () => {
+    const container = document.createElement('div');
+    const { props } = setup();
+    const tree = (suspended: boolean) => (
+      <PortalContainerContext.Provider value={{ container, suspended }}>
+        <MeetingSkillActions {...props} {...scope} skill='tasks' />
+      </PortalContainerContext.Provider>
+    );
+    const view = render(tree(false));
+
+    await open();
+    fireEvent.change(screen.getAllByLabelText(labels.task)[0], { target: { value: 'Edited task' } });
+    view.rerender(tree(true));
+    expect(screen.queryByDisplayValue('Edited task')).toBeNull();
+    view.rerender(tree(false));
+    expect(screen.getByDisplayValue('Edited task')).toBeTruthy();
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it('preflights an existing grid and retries the same reviewed legacy task after an uncertain write', async () => {
     const { props, transcript } = setup();
 
@@ -1123,6 +1180,7 @@ describe('Database task review', () => {
     expect(reviewedTasks([{ ...line, title: ' '.repeat(5) }])).toBeUndefined();
     expect(reviewedTasks([{ ...line, title: 'x'.repeat(513) }])).toBeUndefined();
     expect(reviewedTasks([{ ...line, title: 'first\nsecond' }])).toBeUndefined();
+    expect(reviewedTasks([{ ...line, title: 'first\u0085second' }])).toBeUndefined();
     expect(reviewedTasks(Array(21).fill(line))).toBeUndefined();
   });
 

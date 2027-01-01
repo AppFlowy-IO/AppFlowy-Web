@@ -713,7 +713,7 @@ describe('browser meeting transcription resource lifecycle', () => {
     const original = FakeSocket.last;
 
     processorPort.onmessage?.({ data: new ArrayBuffer(9600) } as MessageEvent<ArrayBuffer>);
-    original.message({ type: 'Turn', turn_order: 0, transcript: 'One', end_of_turn: true, speaker_label: 'A' });
+    original.message({ type: 'Turn', turn_order: 0, transcript: 'One', end_of_turn: true, speaker_label: 'A', words: [{ end: 100 }] });
     session.pause();
     original.close();
     expect(microphone.audio.stop).not.toHaveBeenCalled();
@@ -750,6 +750,25 @@ describe('browser meeting transcription resource lifecycle', () => {
     }
 
     await session.stop();
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'connectionFailed' }));
+  });
+
+  it('preserves newer speech when a delayed final has no word times and the paused socket closes', async () => {
+    session = new MeetingTranscription('workspace', { ...callbacks, onAudio: () => true });
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+    const frame = { data: new Int16Array(4800).fill(2000).buffer } as MessageEvent<ArrayBuffer>;
+
+    processorPort.onmessage?.(frame);
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'First', end_of_turn: false });
+    processorPort.onmessage?.(frame);
+    socket.bufferedAmount = 0;
+    session.pause();
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'First', end_of_turn: true });
+    socket.close();
+    await session.stop();
+
+    expect(callbacks.onTranscript).toHaveBeenCalledWith('First', 0);
     expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'connectionFailed' }));
   });
 

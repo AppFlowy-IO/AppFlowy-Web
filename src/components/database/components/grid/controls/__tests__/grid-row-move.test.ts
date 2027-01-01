@@ -52,6 +52,14 @@ const folder = databaseCatalogViewToView('source', {
   embedded: false,
   icon: null,
 });
+const targetTab = {
+  ...tab, view_id: destination.id, parent_view_id: 'target-folder',
+  extra: { ...tab.extra, database_id: destination.databaseId },
+};
+const targetFolder = {
+  ...folder, view_id: 'target-folder', extra: { ...folder.extra, database_id: destination.databaseId },
+};
+const views = new Map([tab, folder, targetTab, targetFolder].map((view) => [view.view_id, view]));
 const receipt = {
   row_id: rowId,
   document_id: documentId,
@@ -82,7 +90,7 @@ beforeEach(() => {
   jest.mocked(isTokenSessionCurrent).mockReturnValue(true);
   jest.mocked(waitForDrain).mockResolvedValue(true);
   mockPermission.mockImplementation(async (_workspace: string, id: string) => permission(id));
-  loadViewMeta.mockImplementation(async (id: string) => (id === 'folder' ? folder : tab));
+  loadViewMeta.mockImplementation(async (id: string) => views.get(id));
   post.mockResolvedValue(receipt);
 });
 
@@ -112,7 +120,28 @@ it('stops for unsaved edits, revoked destination access or a newly locked source
     .mockResolvedValueOnce(permission('source'))
     .mockResolvedValueOnce({ ...permission('target'), can_write: false });
   await expect(submit()).resolves.toBe('failed');
-  loadViewMeta.mockResolvedValueOnce(tab).mockResolvedValueOnce({ ...folder, is_locked: true });
+  loadViewMeta.mockImplementation(async (id: string) => id === folder.view_id ? { ...folder, is_locked: true } : views.get(id));
+  await expect(submit()).resolves.toBe('failed');
+  expect(post).not.toHaveBeenCalled();
+});
+
+it.each([targetTab, targetFolder])('blocks a move when $view_id locks during drain', async (view) => {
+  let locked = false;
+
+  loadViewMeta.mockImplementation(async (id: string) => id === view.view_id ? { ...view, is_locked: locked } : views.get(id));
+  jest.mocked(waitForDrain).mockImplementationOnce(async () => {
+    locked = true;
+    return true;
+  });
+  await expect(submit()).resolves.toBe('failed');
+  expect(loadViewMeta).toHaveBeenCalledWith(view.view_id, undefined, { authoritative: true, metadataOnly: true });
+  expect(post).not.toHaveBeenCalled();
+});
+
+it('rejects a destination tab that now points to another database', async () => {
+  loadViewMeta.mockImplementation(async (id: string) =>
+    id === destination.id ? { ...targetTab, extra: { ...targetTab.extra, database_id: 'other' } } : views.get(id)
+  );
   await expect(submit()).resolves.toBe('failed');
   expect(post).not.toHaveBeenCalled();
 });

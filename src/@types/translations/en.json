@@ -2921,6 +2921,7 @@
         "loadingTargets": "Finding destinations…",
         "searchLocations": "Search locations",
         "membersFailed": "Couldn’t load assignees.",
+        "controlCharacters": "Remove tabs and other control characters from task titles and destination names.",
         "addTasks": "Add tasks",
         "publish": "Save follow-up",
         "visibility": "Save tasks to a database or a follow-up document. Anyone with access to the destination can see the tasks and meeting link.",

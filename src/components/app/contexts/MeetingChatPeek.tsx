@@ -7,7 +7,7 @@ import { PortalContainerContext } from '@/components/ui/portal-container';
 
 // Only the owning trigger belongs in the layout. Keep questions, answers and requests
 // in the mounted meeting, including when a database row changes presentation.
-type Owner = string | null;
+type Owner = { id: string; suspended: boolean } | null;
 const PeekOwner = createContext<[Owner, Dispatch<SetStateAction<Owner>>] | null>(null);
 
 export function MeetingChatPeekProvider({ children }: { children: ReactNode }) {
@@ -30,7 +30,8 @@ function dockWidth() {
 }
 
 export function useMeetingChatWidth() {
-  const active = useContext(PeekOwner)?.[0];
+  const owner = useContext(PeekOwner)?.[0];
+  const active = owner && !owner.suspended;
 
   return useSyncExternalStore(active ? subscribe : idle, active ? dockWidth : noWidth, noWidth);
 }
@@ -39,19 +40,25 @@ export function useMeetingChatPeek() {
   const id = useId();
   const standalone = useState<Owner>(null);
   const [owner, setOwner] = useContext(PeekOwner) ?? standalone;
-  const suspended = useContext(PortalContainerContext)?.suspended;
-  const open = owner === id && !suspended;
+  const suspended = useContext(PortalContainerContext)?.suspended ?? false;
+  const ownsChat = owner?.id === id;
+  const open = ownsChat && !suspended;
   const width = useSyncExternalStore(open ? subscribe : idle, open ? dockWidth : noWidth, noWidth);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!ownsChat) return;
 
-    // A detached editor must not keep the page compressed or close a newer chat.
-    return () => setOwner((current) => current === id ? null : current);
-  }, [id, open, setOwner]);
+    return () => setOwner((current) => current?.id === id ? null : current);
+  }, [id, ownsChat, setOwner]);
+
+  // Release the dock width during a permission check without closing the thread.
+  useLayoutEffect(() => {
+    if (!ownsChat || owner.suspended === suspended) return;
+    setOwner((current) => current?.id === id ? { id, suspended } : current);
+  }, [id, owner, ownsChat, setOwner, suspended]);
 
   return {
-    open, width,
-    setOpen: (next: boolean) => setOwner((current) => next ? id : current === id ? null : current),
+    open, ownsChat, suspended, width,
+    setOpen: (next: boolean) => setOwner((current) => next ? { id, suspended } : current?.id === id ? null : current),
   };
 }

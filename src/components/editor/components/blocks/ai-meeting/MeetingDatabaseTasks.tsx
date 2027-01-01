@@ -1,9 +1,13 @@
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
+import { ERROR_CODE } from '@/application/constants';
+import { readErrorIdentity, userFriendlyErrorMessage } from '@/application/errors/error-message';
 import { type MeetingChatAnswer, meetingOutcome } from '@/application/services/js-services/http/meeting-chat-api';
 import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import type { MentionSearchContext } from '@/application/types';
+import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import { TemplateChoiceField, TemplateSelect } from '@/components/database/components/template/TemplateChoices';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
@@ -13,13 +17,17 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PortalContainerContext } from '@/components/ui/portal-container';
 
 import { formatTimestamp } from './ai-meeting.utils';
-import { isTaskCitation, reviewedTasks, suggestedMember, type TaskLine, taskLines } from './meeting-task-review';
+import {
+  hasTaskControlCharacters, isTaskCitation, reviewedTasks, suggestedMember, type TaskLine, taskLines, validTaskLabel,
+} from './meeting-task-review';
 import { planTaskDestination, taskParentPath, type TaskPlan } from './meeting-task-suggestion';
 import { TaskDatabasePicker } from './TaskDatabasePicker';
 import { TaskParentPicker } from './TaskParentPicker';
 import { MeetingChatPendingContext, MeetingTaskDestinationContext } from './useMeetingChat';
+import { useMeetingPortalHost } from './useMeetingPortalHost';
 
 import type { TaskDestination, TaskOptions, TaskTarget } from './meeting-task-publish';
 
@@ -92,7 +100,7 @@ const TaskFields = memo(function TaskFields({ line, options, reply, updateLine, 
           <Input
             aria-label={t(`${key}.task`)}
             className='w-full max-sm:h-10 max-sm:text-base'
-            aria-invalid={!line.title.trim() || line.title.trim().length > 512}
+            aria-invalid={!validTaskLabel(line.title, 512)}
             maxLength={512}
             value={line.title}
             onChange={(event) => update({ title: event.target.value })}
@@ -259,7 +267,8 @@ function TaskForm({ scope, options, initial, onBusy }: {
   const isDocument = target === DOCUMENT;
   const createsPage = target === NEW || isDocument;
   const name = isDocument ? documentName : databaseName;
-  const [phase, setPhase] = useState<'edit' | 'busy' | 'failed' | 'access'>('edit');
+  const [phase, setPhase] = useState<'edit' | 'busy' | 'failed' | 'access' | { refused: string }>('edit');
+  const suspended = useLatest(useContext(PortalContainerContext)?.suspended);
   const publishing = useRef<AbortController>();
   const existing = createsPage ? '' : target;
   // A batch winner already passed the same live checks. Changing destination
@@ -268,7 +277,9 @@ function TaskForm({ scope, options, initial, onBusy }: {
   const validated = useValidatedTarget(workspaceId, existing === checked ? '' : existing);
   const validTarget = existing && existing === checked ? true : validated;
   const tasks = reviewedTasks(lines, isDocument ? 'document' : 'database');
-  const ready = createsPage ? !!parentId && !!name.trim() : validTarget;
+  const ready = createsPage ? !!parentId && validTaskLabel(name, 100) : validTarget;
+  const hasControls = (createsPage && hasTaskControlCharacters(name)) ||
+    (!tasks && lines.some((line) => line.included && hasTaskControlCharacters(line.title)));
   const busy = phase === 'busy';
   const chatPending = useContext(MeetingChatPendingContext);
   const lastDestination = useContext(MeetingTaskDestinationContext);
@@ -296,7 +307,7 @@ function TaskForm({ scope, options, initial, onBusy }: {
   useLayoutEffect(() => () => publishing.current?.abort(), []);
 
   async function submit() {
-    if (!tasks || !ready || declined || chatPending || publishing.current) return;
+    if (!tasks || !ready || declined || chatPending || suspended.current || publishing.current) return;
     const abort = new AbortController();
 
     publishing.current = abort;
@@ -315,8 +326,8 @@ function TaskForm({ scope, options, initial, onBusy }: {
       const { publishMeetingTasks } = await import('./meeting-task-publish');
 
       if (abort.signal.aborted) return;
-      if (!isTokenSessionCurrent(session)) {
-        setPhase('access');
+      if (suspended.current || !isTokenSessionCurrent(session)) {
+        setPhase(attempted ? 'failed' : 'access');
         return;
       }
 
@@ -337,10 +348,18 @@ function TaskForm({ scope, options, initial, onBusy }: {
 
       if (lastDestination && !isDocument) lastDestination.current = result.databaseId;
       onCreated({ viewId: result.viewId, document: isDocument });
-    } catch {
-      // A timeout can follow a committed write. Preserve the original task indices and
-      // freeze the destination and payload for an idempotent retry of this request.
-      if (!abort.signal.aborted) setPhase(attempted ? 'failed' : 'access');
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      const { sourceDomain, code } = readErrorIdentity(error);
+
+      // A validation refusal can be corrected. A previous lost response may
+      // still represent a committed write, so keep its retry payload frozen.
+      if (attempted && phase !== 'failed' && sourceDomain === 'appflowy.server' && code === ERROR_CODE.INVALID_REQUEST) {
+        setPhase({ refused: userFriendlyErrorMessage(error) });
+        setEditing(true);
+      } else {
+        setPhase(attempted ? 'failed' : 'access');
+      }
     } finally {
       publishing.current = undefined;
       if (!abort.signal.aborted) onBusy(false);
@@ -406,6 +425,7 @@ function TaskForm({ scope, options, initial, onBusy }: {
               <Input
                 className='w-full max-sm:h-10 max-sm:text-base'
                 value={name}
+                aria-invalid={!validTaskLabel(name, 100)}
                 maxLength={100}
                 disabled={locked}
                 onChange={(event) => (isDocument ? setDocumentName : setDatabaseName)(event.target.value)}
@@ -438,7 +458,10 @@ function TaskForm({ scope, options, initial, onBusy }: {
         {rationale && <p className='text-xs text-text-secondary'>{rationale}</p>}
         {inline && <p className='text-xs text-text-secondary'>{t(`${key}.shared`)}</p>}
       </div>
-      {!tasks && <p role='status' className='text-xs text-text-secondary'>{t(isDocument ? `${key}.documentLimit` : `${key}.limit`)}</p>}
+      {hasControls ? (
+        <p role='alert' className='text-sm text-text-error'>{t(`${key}.controlCharacters`)}</p>
+      ) : !tasks && <p role='status' className='text-xs text-text-secondary'>{t(isDocument ? `${key}.documentLimit` : `${key}.limit`)}</p>}
+      {typeof phase === 'object' && <p role='alert' className='pt-2 text-sm text-text-error'>{phase.refused}</p>}
       {(phase === 'failed' || phase === 'access') && (
         <p role='alert' className='pt-2 text-sm text-text-error'>{t(phase === 'failed' ? `${key}.failed` : `${key}.access`)}</p>
       )}
@@ -561,6 +584,7 @@ function TaskContent({ scope, onBusy }: { scope: Props; onBusy: (busy: boolean) 
 
 export function MeetingDatabaseTasks(props: Props) {
   const { t } = useTranslation();
+  const { host, attach } = useMeetingPortalHost();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -583,13 +607,18 @@ export function MeetingDatabaseTasks(props: Props) {
         </Button>
       </DialogTrigger>
       <DialogContent size='md' className='flex min-w-0 flex-col overflow-hidden' closeLabel={t('button.close')}
+        onInteractOutside={(event) => {
+          // The retained form is a React portal inside this dialog's DOM.
+          if (event.target instanceof Node && host?.contains(event.target)) event.preventDefault();
+        }}
         showCloseButton={!busy} onKeyDown={(event) => event.stopPropagation()}>
         <DialogHeader>
           <DialogTitle className='pr-8'>{t(`${key}.publish`)}</DialogTitle>
           <DialogDescription>{t(`${key}.visibility`)}</DialogDescription>
         </DialogHeader>
-        <TaskContent scope={props} onBusy={setBusy} />
+        <div ref={attach} className='contents' />
       </DialogContent>
+      {open && host && createPortal(<TaskContent scope={props} onBusy={setBusy} />, host)}
     </Dialog>
   );
 }

@@ -32,11 +32,13 @@ async function canWriteDatabase(workspaceId: string, databaseId: string) {
   );
 }
 
-async function canMoveFrom({ workspaceId, databaseId, viewId, loadViewMeta }: MoveSource) {
+async function canMoveRows(workspaceId: string, loadViewMeta: LoadViewMeta, viewId: string, databaseId: string) {
   const mount = await loadDatabaseMount(workspaceId, viewId, loadViewMeta);
 
   if (!mount || mount.locked || !isWritableDestination(mount.display)) return false;
-  return Boolean(await databaseRowView(workspaceId, mount.tab, { id: viewId, databaseId, name: mount.display.name }));
+  const tab = await databaseRowView(workspaceId, mount.tab, { id: viewId, databaseId, name: mount.display.name });
+
+  return tab?.view_id === viewId;
 }
 
 // A picker is bound to the login and server that opened it, even if the user
@@ -65,7 +67,8 @@ export class GridRowMove {
 
     if (!drained || !ready()) return 'failed';
     const checks = await Promise.all([
-      canMoveFrom(source),
+      canMoveRows(workspaceId, source.loadViewMeta, viewId, databaseId),
+      canMoveRows(workspaceId, source.loadViewMeta, destination.id, destination.databaseId),
       canWriteDatabase(workspaceId, databaseId),
       canWriteDatabase(workspaceId, destination.databaseId),
     ]);

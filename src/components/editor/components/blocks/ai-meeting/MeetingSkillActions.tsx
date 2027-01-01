@@ -97,8 +97,14 @@ export function MeetingSkillActions({
 
       // A changed role or a dismissed chat cancels this confirmation, even if reopened.
       if (apply.current !== edit || blocked.current) return;
+      // A suspended chat cancels the source check. Keep the edit for a new confirmation.
+      if (!allowed) {
+        setStatus('review');
+        return;
+      }
+
       apply.current = undefined;
-      if (allowed && isTokenSessionCurrent(session) && edit(draft)) {
+      if (isTokenSessionCurrent(session) && edit(draft)) {
         setStatus('saved');
         reveal(tasks ? 'notes' : 'summary');
         return;

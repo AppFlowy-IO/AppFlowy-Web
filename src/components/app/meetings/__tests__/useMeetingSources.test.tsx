@@ -14,6 +14,7 @@ import { saveGoTrueAuth } from '@/application/session/token';
 import { Types, ViewLayout } from '@/application/types';
 import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 
+import { MeetingPeekOrder } from '../meeting-peek-order';
 import { useMeetingSources } from '../useMeetingSources';
 
 jest.unmock('lodash-es/isEqual');
@@ -245,10 +246,10 @@ afterEach(() => {
   localStorage.removeItem('token');
 });
 
-function pagedMeetings(first = fixture('First'), second = fixture('Second')) {
+function meetingPage(first: ReturnType<typeof fixture>, second: ReturnType<typeof fixture>) {
   saveGoTrueAuth(JSON.stringify({ access_token: 'test', refresh_token: 'test', expires_at: 2000000000, user: { id: 'user' } }));
 
-  const page = {
+  return {
     items: [first, second].map(({ databaseId, viewId, rowId }) => ({
       database_id: databaseId, view_id: viewId, row_id: rowId, view_name: 'Page', title: 'From page',
       created_at: 1000, last_modified: 1500, created_by: '345', last_edited_by: '345', can_write: true,
@@ -257,11 +258,50 @@ function pagedMeetings(first = fixture('First'), second = fixture('Second')) {
     has_more: false,
     next_cursor: null,
   };
+}
+
+function pagedMeetings(first = fixture('First'), second = fixture('Second')) {
+  const page = meetingPage(first, second);
 
   jest.mocked(listMeetingNoteRows).mockResolvedValue(page);
   render(<RowPeekLayout><Host links={{ ...first.links, ...second.links }} paged /></RowPeekLayout>);
   return { first, second, page };
 }
+
+it.each(['loaded', 'later', 'loading'])('can visit the next search result after clearing search (%s)', async (state) => {
+  const first = fixture('First');
+  const second = fixture('Second');
+  const links = { ...first.links, ...second.links };
+  const page = meetingPage(first, second);
+
+  let release!: () => void;
+  const response = new Promise<void>((resolve) => { release = resolve; });
+
+  jest.mocked(listMeetingNoteRows).mockImplementation(async () => {
+    if (state === 'loading') await response;
+    return state === 'later' ? { items: page.items.slice(0, 1), has_more: true, next_cursor: 'later' } : page;
+  });
+  const view = render(<Host links={links} />);
+
+  await waitFor(() => expect(result.rows).toHaveLength(2));
+  const { peek, rows } = result;
+  const failed = jest.fn();
+  const order = new MeetingPeekOrder(
+    [{ id: 'all', label: '', rank: 1, rows }], () => false, Infinity, (row) => void peek(row).catch(failed)
+  );
+
+  await act(() => peek(rows[0]));
+  expect(await screen.findByText('side:' + first.rowId)).toBeTruthy();
+  view.rerender(<Host links={links} paged />);
+  expect(result.paging).toBeDefined();
+  if (state === 'loading') expect(result.rows).toHaveLength(0);
+  else await waitFor(() => expect(result.rows).toHaveLength(state === 'later' ? 1 : 2));
+  act(() => { order.actions(first.rowId)?.next?.(); });
+  await act(async () => { release(); });
+  await waitFor(() => expect(mockOpenEditor).toHaveBeenCalledWith(second.rowId));
+  expect(failed).not.toHaveBeenCalled();
+  expect(listMeetingNoteRows).toHaveBeenCalledTimes(1);
+});
 
 it('defers the local move refresh for an editor opened while the move was in flight', async () => {
   const from = fixture('Sales');
@@ -428,6 +468,38 @@ it('binds only the requested row and reuses the paged source when switching meet
   expect(listMeetingNoteRows).toHaveBeenCalledTimes(1);
   expect(mockLoad).toHaveBeenCalledTimes(1);
   expect(prefetchDatabaseBlobDiff).not.toHaveBeenCalled();
+});
+
+it('skips full order reads for metadata and live edits but follows inline tombstones in a paged peek', async () => {
+  const first = fixture('First');
+  const inline = uuid();
+  const canonical = Y.Array.from([{ id: first.rowId, height: 40, is_deleted: false }]);
+
+  first.orders.push(Array.from({ length: 1000 }, (_, index) => ({ id: 'sibling-' + index, height: 40 })));
+  (first.database.get('views') as Y.Map<unknown>).set(
+    inline, map({ id: inline, is_inline: true, row_orders: canonical })
+  );
+  pagedMeetings(first);
+  await waitFor(() => expect(result.rows).toHaveLength(2));
+  act(() => { void result.peek(result.rows[0]); });
+  await screen.findByText('side:' + first.rowId);
+  await waitFor(() => expect(result.rows[0].title).toBe('First meeting'));
+  const serialize = jest.spyOn(first.orders, 'toJSON');
+
+  act(() => {
+    first.tab.set('name', 'New name');
+    first.title.set('data', 'Edited in peek');
+  });
+  await waitFor(() => expect(result.rows[0].title).toBe('Edited in peek'));
+  expect(serialize).not.toHaveBeenCalled();
+
+  act(() => first.doc.transact(() => {
+    canonical.delete(0, 1);
+    canonical.insert(0, [{ id: first.rowId, height: 40, is_deleted: true }]);
+  }));
+  await waitFor(() => expect(result.rows[0].title).toBe('From page'));
+  expect(serialize).toHaveBeenCalled();
+  expect(mockOpenEditor).toHaveBeenCalledTimes(1);
 });
 
 it('keeps a paged peek alive when realtime supplies the initially empty row', async () => {

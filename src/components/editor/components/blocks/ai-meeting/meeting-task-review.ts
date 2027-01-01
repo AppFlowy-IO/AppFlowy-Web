@@ -7,6 +7,17 @@ import type { ReviewedTask, TaskMember } from './meeting-task-publish';
 const MAX_DATABASE_TASKS = 20;
 const MAX_ASSIGNEES = 10;
 
+// Cloud rejects all Unicode control characters, including pasted spreadsheet tabs.
+export function hasTaskControlCharacters(value: string) {
+  return /\p{Cc}/u.test(value);
+}
+
+export function validTaskLabel(value: string, limit: number) {
+  const label = value.trim();
+
+  return !!label && label.length <= limit && !hasTaskControlCharacters(value);
+}
+
 export type TaskLine = ReviewedTask & { included: boolean; speaker?: string; chooseSource?: boolean };
 
 export function isTaskCitation(source: MeetingChatSource) {
@@ -64,7 +75,7 @@ export function reviewedTasks(lines: TaskLine[], kind: 'database' | 'document' =
   const assignees = new Set(selected.map((task) => task.assigneeId).filter(Boolean));
 
   if ((kind === 'database' && assignees.size > MAX_ASSIGNEES) || selected.some(({ title, sourceBlockId, dueDate }) =>
-    !title.trim() || title.trim().length > 512 || /[\r\n]/.test(title) || !sourceBlockId || (dueDate && !calendarDay(dueDate))
+    !validTaskLabel(title, 512) || !sourceBlockId || (dueDate && !calendarDay(dueDate))
   )) return;
 
   return selected.map(({ index, title, assigneeId, dueDate, sourceBlockId }) => ({
