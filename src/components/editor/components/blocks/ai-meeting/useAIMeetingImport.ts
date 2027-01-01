@@ -210,7 +210,7 @@ export function useAIMeetingImport({
   }, [busy]);
 
   const createSession = useCallback(
-    (target: string, initial: AIMeetingBlockData) => {
+    (target: string, initial: AIMeetingBlockData, fileName?: string) => {
       let job = initial.transcript_id;
       const currentSession = new AudioFileTranscription(workspaceId, {
         speakerLabels,
@@ -247,7 +247,14 @@ export function useAIMeetingImport({
 
           job = id;
           resumedId.current = id;
+          // A rejected file must not name a shared note. Check the live title
+          // again because a collaborator can rename it while the upload runs.
+          const currentTitle = readMeetingData(editor, blockId)?.title?.trim();
+
           updateMeetingData(editor, blockId, {
+            ...(id && fileName && (!currentTitle || currentTitle === t('document.aiMeeting.titleDefault'))
+              ? { title: titleFromAudioFile(fileName) }
+              : {}),
             transcript_id: id,
             recording_state: id ? 'recorded' : 'idle',
             show_notes_directly: false,
@@ -257,7 +264,7 @@ export function useAIMeetingImport({
 
       return currentSession;
     },
-    [blockId, editor, speakerLabels, workspaceId]
+    [blockId, editor, speakerLabels, t, workspaceId]
   );
 
   const run = useCallback(
@@ -280,12 +287,18 @@ export function useAIMeetingImport({
       setStage('checking');
       const type = source ? (source instanceof File ? 'audioFile' : 'urlSource') : current.transcription_type;
 
-      if (!session.current || source || resumeId) session.current = createSession(target, { ...current, transcription_type: type });
+      if (!session.current || source || resumeId) {
+        session.current = createSession(
+          target,
+          { ...current, transcription_type: type },
+          source instanceof File ? source.name : undefined
+        );
+      }
+
       const currentSession = session.current;
 
       if (source) {
         resumedId.current = undefined;
-        const currentTitle = latest.current.data.title?.trim();
 
         updateMeetingData(editor, blockId, {
           speaker_labels: speakerLabels,
@@ -294,9 +307,6 @@ export function useAIMeetingImport({
           audio_file_path: '',
           youtube_caption_source: undefined,
           selected_tab_index: transcriptTabIndex,
-          ...(source instanceof File && (!currentTitle || currentTitle === t('document.aiMeeting.titleDefault'))
-            ? { title: titleFromAudioFile(source.name) }
-            : {}),
         });
       }
 
@@ -323,7 +333,7 @@ export function useAIMeetingImport({
         }
       }
     },
-    [available, blockId, createSession, editor, language, speakerLabels, t, transcriptTabIndex]
+    [available, blockId, createSession, editor, language, speakerLabels, transcriptTabIndex]
   );
 
   useEffect(() => {

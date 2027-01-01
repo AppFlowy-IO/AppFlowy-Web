@@ -284,6 +284,40 @@ describe('Flutter import state and editor integration', () => {
     expect(content).not.toContain('ai_meeting_speaker');
   });
 
+  it('keeps a rejected filename out of shared data and uses the accepted replacement', async () => {
+    mocked.getMeetingUsage.mockResolvedValue({ ...usage(), single_upload_limit: 4 });
+    const { result, readData } = fixture();
+
+    await act(async () => { await result.current.importSource(file()); });
+    expect(result.current.errorCode).toBe('fileTooLarge');
+    expect(mocked.uploadMeetingAudio).not.toHaveBeenCalled();
+    expect(readData().title).toBeUndefined();
+
+    await act(async () => { await result.current.importSource(new File(['ok'], 'Harbor.mp3')); });
+    expect(readData()).toMatchObject({ transcript_id: 'job', title: 'Harbor' });
+  });
+
+  it('keeps the original title until the pending upload is accepted on retry', async () => {
+    mocked.uploadMeetingAudio.mockRejectedValueOnce(new Error('Offline'));
+    const { result, readData } = fixture({ title: translations.document.aiMeeting.titleDefault });
+
+    await act(async () => { await result.current.importSource(file()); });
+    expect(readData().title).toBe(translations.document.aiMeeting.titleDefault);
+    await act(async () => { await result.current.retry(); });
+    expect(readData().title).toBe('Weekly_sync');
+  });
+
+  it('preserves a title a collaborator entered while submission was pending', async () => {
+    const { result, readData, blockId } = fixture();
+
+    mocked.submitMeetingTranscript.mockImplementationOnce(async () => {
+      updateMeetingData(mockEditor, blockId, { title: 'Changed by collaborator' });
+      return { id: 'job', status: 'queued' };
+    });
+    await act(async () => { await result.current.importSource(file()); });
+    expect(readData()).toMatchObject({ title: 'Changed by collaborator', transcript_id: 'job' });
+  });
+
   it('preserves custom titles', async () => {
     const { result, readData } = fixture({ title: 'Custom meeting title' });
 
