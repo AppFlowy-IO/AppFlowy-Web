@@ -57,6 +57,36 @@ test.beforeEach(async ({ page, integrationsURL }, info) => {
   );
 });
 
+test('the drag hint is hidden on the first frame of the block menu', async ({ page }) => {
+  await page.getByTestId('hover-controls').waitFor({ state: 'attached' });
+  await blocks(page).first().hover();
+  const handle = page.getByTestId('drag-block').first();
+
+  await handle.hover();
+  const hint = page.getByRole('tooltip').filter({ hasText: 'Drag to move' });
+
+  await expect(hint).toBeVisible();
+  // Waiting for a hidden tooltip after the click would miss its exit animation.
+  const visibleWithMenu = await hint.evaluate((tooltip) => new Promise<boolean>((resolve) => {
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('[data-testid="controls-menu"]')) return;
+
+      observer.disconnect();
+      requestAnimationFrame(() => {
+        const style = getComputedStyle(tooltip);
+
+        resolve(tooltip.getClientRects().length > 0 && style.visibility !== 'hidden' && style.opacity !== '0');
+      });
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
+    document.querySelector<HTMLElement>('[data-testid="drag-block"]')!.click();
+  }));
+
+  await expect(page.getByTestId('controls-menu')).toBeVisible();
+  expect(visibleWithMenu).toBe(false);
+});
+
 test('Flutter: copy URL, same-page paste, live label, navigation and persisted mention identity', async ({ page }) => {
   const id = await blocks(page).first().getAttribute('data-block-id');
 

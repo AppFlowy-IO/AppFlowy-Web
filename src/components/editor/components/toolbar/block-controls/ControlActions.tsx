@@ -180,6 +180,8 @@ function ControlActions({ setOpenMenu, blockId, parentId, onDraggingChange }: Co
           <div>{t('blockActions.openMenuTooltip')}</div>
         </div>}
         disableInteractive={true}
+        // The tooltip's exit animation would cover the first menu items.
+        slotProps={{ popper: { hidden: openMenu } }}
       >
         <IconButton
           ref={dragHandleRef}
