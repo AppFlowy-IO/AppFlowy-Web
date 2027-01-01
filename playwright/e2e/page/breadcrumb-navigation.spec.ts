@@ -78,6 +78,22 @@ test.describe('Breadcrumb Navigation Complete Tests', () => {
       expect(itemCount).toBeGreaterThanOrEqual(2);
     });
 
+    test('keeps a short parent visible beside a long page name', async ({ page, request }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await signInAndWaitForApp(page, request, testEmail);
+      await createNamedDocumentPage(page, 'HQ');
+      await createChildDocumentUnder(page, 'HQ', 'Weekly planning and menu choices '.repeat(6).trim());
+
+      const path = BreadcrumbSelectors.navigation(page);
+      const parent = path.getByText('HQ', { exact: true });
+
+      await expect(path.getByText(/Weekly planning/)).toBeVisible();
+      await expect(parent).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => parent.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
+      await parent.click();
+      await expect(path.getByText(/Weekly planning/)).toBeHidden();
+    });
+
     test('keeps the current page readable beside the comments panel', async ({ page, request }) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await signInAndWaitForApp(page, request, testEmail);

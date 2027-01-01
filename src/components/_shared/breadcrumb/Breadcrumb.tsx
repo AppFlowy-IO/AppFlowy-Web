@@ -37,6 +37,10 @@ export function Breadcrumb({ crumbs: path, toView, variant }: BreadcrumbProps) {
     const verifiedPage = getBreadcrumbVerificationTarget(crumbs);
     const longPath = crumbs.length > tailCount + 1;
 
+    // Reserve room for short parents beside a long chat title. Cap longer names so
+    // the current page still fits when the path has two visible ancestors.
+    const ancestorWidth = crumbs.length === 2 ? 'max-w-[40cqw]' : 'max-w-[22cqw]';
+
     // Comments and other side panels can leave very little of a wide window for the path.
     // Keep the current page inline while it fits, then leave the whole path in the dialog.
     const hideAncestor = '[@container_path_(max-width:319px)]:hidden';
@@ -51,7 +55,7 @@ export function Breadcrumb({ crumbs: path, toView, variant }: BreadcrumbProps) {
             className={cn(
               'flex min-w-0 items-center',
               longPath || isLast ? 'text-text-primary' : 'text-text-secondary',
-              isLast ? hideCurrent : hideAncestor
+              isLast ? hideCurrent : ['shrink-0', ancestorWidth, hideAncestor]
             )}
           >
             <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} disableClick={crumb === openPage}>

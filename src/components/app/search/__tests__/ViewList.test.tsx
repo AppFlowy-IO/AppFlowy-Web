@@ -83,6 +83,23 @@ describe('ViewList', () => {
     Element.prototype.scrollIntoView = jest.fn();
   });
 
+  it('opens the parent from a long recent path without navigating to the child', () => {
+    const page = view({ name: 'Returns procedure' });
+    const parent = view({ view_id: 'parent', name: 'Operations knowledge center', children: [page] });
+    const folder = view({ view_id: 'folder', name: 'Regional workshops and training', children: [parent] });
+    const close = jest.fn();
+
+    mockOutline = [view({ view_id: 'space', name: 'Harbor Recovery', children: [folder] })];
+    render(<ViewList title='Recent pages' views={[page]} loading={false} onClose={close} />);
+    mockOutline = [];
+
+    expect(screen.getByText(page.name)).toBeTruthy();
+    fireEvent.click(screen.getByText(parent.name));
+    expect(mockToView).toHaveBeenCalledTimes(1);
+    expect(mockToView).toHaveBeenCalledWith('parent');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the primary cell for a recent row and navigates by document id', () => {
     const row = view({
       name: 'page-id',
