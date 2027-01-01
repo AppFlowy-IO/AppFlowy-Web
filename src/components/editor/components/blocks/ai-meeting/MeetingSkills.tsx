@@ -10,6 +10,7 @@ import { ReactComponent as EvaIcon } from '@/assets/icons/eva.svg';
 import { ReactComponent as MinusIcon } from '@/assets/icons/minus.svg';
 import { ReactComponent as PlusIcon } from '@/assets/icons/plus.svg';
 import { ReactComponent as TemplateIcon } from '@/assets/icons/template.svg';
+import { SupportMenu } from '@/components/_shared/help/Help';
 import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -125,6 +126,8 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
   const { t } = useTranslation();
   const [session] = useState(captureTokenSession);
   const [expanded, setExpanded] = useState(!docked);
+  // Control the popover so the panel is pinned before focus moves into its portal.
+  const [supportOpen, setSupportOpen] = useState(false);
   const primaryButton = useRef<HTMLButtonElement>(null);
   const keyboard = useRef(false);
   const [dialog, setDialog] = useState<'library' | 'edit'>();
@@ -150,9 +153,10 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
   const create = t('document.aiMeeting.skills.create');
   const library = t('document.aiMeeting.skills.library');
   const stale = !isTokenSessionCurrent(session);
+  const pinned = !!dialog || supportOpen;
 
   useEffect(() => {
-    if (!docked || !expanded || dialog || stale) return;
+    if (!docked || !expanded || pinned || stale) return;
     // Hover leaves focus in Slate. Handle Escape before the editor drops its
     // selection, preserving the panel's own keyboard and dialog behavior.
     const dismissHover = (event: KeyboardEvent) => {
@@ -165,7 +169,7 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
 
     document.addEventListener('keydown', dismissHover, true);
     return () => document.removeEventListener('keydown', dismissHover, true);
-  }, [docked, expanded, dialog, stale]);
+  }, [docked, expanded, pinned, stale]);
 
   if (stale) return null;
 
@@ -233,7 +237,7 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
         if (docked && event.pointerType !== 'touch') setExpanded(true);
       }}
       onPointerLeave={() => {
-        if (docked && !keyboard.current && !dialog) setExpanded(false);
+        if (docked && !keyboard.current && !pinned) setExpanded(false);
       }}
       onFocus={(event) => {
         if (event.target.hasAttribute('data-return-focus')) return;
@@ -243,11 +247,11 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
           keyboard.current = false;
-          if (docked && !dialog) setExpanded(false);
+          if (docked && !pinned) setExpanded(false);
         }
       }}
       onKeyDown={(event) => {
-        if (docked && event.key === 'Escape' && expanded) {
+        if (docked && event.key === 'Escape' && expanded && !pinned) {
           event.preventDefault();
           event.stopPropagation();
           primaryButton.current?.focus();
@@ -270,6 +274,11 @@ export function MeetingSkills({ workspaceId, docked, onAsk, onRun }: Props) {
             </SkillButton>
           </div>
           <div className='max-h-48 w-72 max-w-full overflow-y-auto'>{skills.map((skill) => row(skill))}</div>
+          {docked && (
+            <div className='mt-1 border-t border-border-primary pt-1'>
+              <SupportMenu placement='skills' open={supportOpen} onOpenChange={setSupportOpen} />
+            </div>
+          )}
         </>
       )}
       <div className='flex items-center justify-end gap-2 pt-1'>

@@ -24,6 +24,15 @@ export function MeetingChatPeekProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// A registered page owns the corner even while the side panel hides its launcher.
+// On small screens the panel overlays the editor, so its reserved width can be zero.
+export function useEvaOwnsSupport() {
+  const pages = useContext(PageHosts)?.[0];
+  const chat = useContext(PeekOwner)?.[0];
+
+  return !!pages?.length || !!chat;
+}
+
 // A row peek can keep its parent mounted. Only the front page owns the
 // floating trigger and keyboard shortcut. Suspended portals yield ownership.
 export function usePageEvaOwner(priority: number) {
