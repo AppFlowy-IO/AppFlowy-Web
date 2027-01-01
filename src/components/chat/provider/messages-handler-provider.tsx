@@ -39,7 +39,7 @@ import {
   withCarriedPages,
 } from '@/components/chat/lib/mentions';
 import { ChatMentionRejectedError } from '@/components/chat/request/mention-rejection';
-import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
+import { isRetryableAnswerFailure } from '@/components/chat/request/stream-json-parser';
 import {
   AuthorType,
   ChatInputMode,
@@ -741,7 +741,7 @@ function useMessagesHandler() {
       } catch (e: any) {
         if (!isCurrent()) return;
         setAnswerApplying(false);
-        if (isChatSourceReadFailure(e)) throw e;
+        if (isRetryableAnswerFailure(e)) throw e;
         toast.error(e.message);
         const code = e.code;
 

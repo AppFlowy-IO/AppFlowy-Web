@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "No s’ha desat cap resposta per a aquesta pregunta.",
+    "retryAnswer": "Torna a provar de respondre"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Jo",
   "welcomeText": "Benvingut a @:appName",

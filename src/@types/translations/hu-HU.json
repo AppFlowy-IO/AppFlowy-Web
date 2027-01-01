@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "Ehhez a kérdéshez nincs mentett válasz.",
+    "retryAnswer": "Válasz újbóli kérése"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Én",
   "welcomeText": "Üdvözöl az @:appName",

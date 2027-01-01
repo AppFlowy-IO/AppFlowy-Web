@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { ReactNode, StrictMode } from 'react';
 
 import { AssistantMessage } from '@/components/chat/components/chat-messages/assistant-message';
@@ -394,6 +394,44 @@ describe('MessagesHandlerProvider answer stream ownership', () => {
       await pending;
     });
     expect(mockRequest.saveAnswer).toHaveBeenCalledWith({ question_message_id: 10, content: 'partial answer' });
+  });
+
+  it('keeps AI unavailability visible and retries only the saved question on request', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    try {
+      mockRequest.fetchAnswerStream.mockRejectedValueOnce({ code: 1032, message: 'internal detail' });
+
+      render(
+        <MessagesHandlerProvider>
+          <Probe />
+          <AssistantMessage id={11} isHovered={false} />
+        </MessagesHandlerProvider>
+      );
+
+      const retry = await screen.findByRole('button', { name: 'chat.retry' });
+
+      expect(screen.getByRole('status').textContent).not.toContain('internal detail');
+      expect(mockToastError).not.toHaveBeenCalled();
+      expect(mockRemoveMessages).not.toHaveBeenCalled();
+      expect(mockRequest.saveAnswer).not.toHaveBeenCalled();
+      expect(mockRequest.fetchAnswerStream).toHaveBeenCalledTimes(1);
+      expect(messagesContext.answerApplying).toBe(false);
+
+      const next = createStream();
+
+      await act(async () => { fireEvent.click(retry); });
+      expect(mockRequest.fetchAnswerStream.mock.calls.map(([payload]) => payload.question_id)).toEqual([10, 10]);
+      await act(async () => {
+        next.emit('Recovered', [], true);
+        next.completion.resolve(undefined);
+      });
+      expect(screen.queryByRole('button', { name: 'chat.retry' })).toBeNull();
+      expect(screen.getByTestId('answer').textContent).toBe('Recovered');
+      expect(mockRequest.saveAnswer).toHaveBeenCalledTimes(1);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it('preserves current request limit errors for the assistant message to display', async () => {

@@ -393,6 +393,8 @@
   "newCalendarText": "新しいカレンダー",
   "newBoardText": "新しいボード",
   "chat": {
+    "noSavedAnswer": "この質問への回答は保存されていません。",
+    "retryAnswer": "回答を再試行",
     "newChat": "AIチャット",
     "inputMessageHint": "AppFlowy AIに質問",
     "inputLocalAIMessageHint": "AppFlowy ローカルAIに質問",

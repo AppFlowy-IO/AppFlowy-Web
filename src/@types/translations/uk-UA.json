@@ -163,6 +163,8 @@
   "newCalendarText": "Новий календар",
   "newBoardText": "Нова дошка",
   "chat": {
+    "noSavedAnswer": "Відповідь на це запитання не збережено.",
+    "retryAnswer": "Запросити відповідь ще раз",
     "newChat": "ШІ Чат",
     "inputMessageHint": "Запитайте @:appName AI",
     "inputLocalAIMessageHint": "Запитайте @:appName локальний AI",

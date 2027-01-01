@@ -159,6 +159,8 @@
   "newCalendarText": "Nuovo calendario",
   "newBoardText": "Nuova bacheca",
   "chat": {
+    "noSavedAnswer": "Non è stata salvata alcuna risposta a questa domanda.",
+    "retryAnswer": "Riprova a rispondere",
     "newChat": "Chat AI",
     "inputMessageHint": "Chiedi a @:appName AI",
     "inputLocalAIMessageHint": "Chiedi a @:appName Local AI",

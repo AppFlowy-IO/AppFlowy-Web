@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "Ez da galdera honen erantzunik gorde.",
+    "retryAnswer": "Saiatu berriro erantzuten"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Ni",
   "welcomeText": "Ongietorri @:appName -ra",

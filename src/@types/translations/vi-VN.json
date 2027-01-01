@@ -164,6 +164,8 @@
   "newCalendarText": "Lịch mới",
   "newBoardText": "Bảng mới",
   "chat": {
+    "noSavedAnswer": "Chưa lưu câu trả lời nào cho câu hỏi này.",
+    "retryAnswer": "Thử trả lời lại",
     "newChat": "AI Chat",
     "inputMessageHint": "Hỏi @:appName AI",
     "inputLocalAIMessageHint": "Hỏi @:appName AI cục bộ",

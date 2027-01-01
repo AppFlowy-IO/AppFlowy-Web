@@ -166,6 +166,8 @@
   "newCalendarText": "Yeni takvim",
   "newBoardText": "Yeni pano",
   "chat": {
+    "noSavedAnswer": "Bu soru için yanıt kaydedilmedi.",
+    "retryAnswer": "Yeniden yanıt iste",
     "newChat": "Yapay Zeka Sohbeti",
     "inputMessageHint": "AppFlowy Yapay Zekasına mesaj gönder",
     "unsupportedCloudPrompt": "Bu özellik yalnızca AppFlowy Cloud kullanıldığında kullanılabilir",

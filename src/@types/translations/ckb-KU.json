@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "هیچ وەڵامێک بۆ ئەم پرسیارە پاشەکەوت نەکراوە.",
+    "retryAnswer": "دووبارە هەوڵی وەڵامدانەوە بدەرەوە"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "من",
   "welcomeText": "@:appName بەخێربێن بۆ",

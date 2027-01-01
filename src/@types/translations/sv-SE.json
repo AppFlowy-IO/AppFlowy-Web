@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "Inget svar har sparats för den här frågan.",
+    "retryAnswer": "Försök svara igen"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Jag",
   "welcomeText": "Välkommen till @:appName",

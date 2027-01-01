@@ -197,6 +197,8 @@
   "newCalendarText": "新增日曆",
   "newBoardText": "新增看板",
   "chat": {
+    "noSavedAnswer": "這個問題沒有已儲存的回答。",
+    "retryAnswer": "重新回答",
     "sendSelected": "傳送所選內容",
     "sourceReferences": {
       "textOnly": "你可以使用目前的來源傳送這個問題。",

@@ -145,6 +145,8 @@
   "newCalendarText": "Nuevo calendario",
   "newBoardText": "Nuevo tablero",
   "chat": {
+    "noSavedAnswer": "No se guardó ninguna respuesta para esta pregunta.",
+    "retryAnswer": "Volver a intentar responder",
     "newChat": "Chat de IA",
     "relatedQuestion": "Relacionado",
     "serverUnavailable": "Servicio temporalmente no disponible. Por favor, inténtelo de nuevo más tarde.",

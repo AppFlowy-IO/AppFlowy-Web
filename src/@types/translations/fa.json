@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "پاسخی برای این پرسش ذخیره نشده است.",
+    "retryAnswer": "تلاش دوباره برای پاسخ"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "من",
   "welcomeText": "به @:appName خوش آمدید",

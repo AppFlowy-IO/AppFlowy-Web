@@ -284,6 +284,8 @@
   "newCalendarText": "新日历",
   "newBoardText": "新建看板",
   "chat": {
+    "noSavedAnswer": "这个问题没有已保存的回答。",
+    "retryAnswer": "重新回答",
     "sendSelected": "发送所选内容",
     "sourceReferences": {
       "textOnly": "你可以使用当前来源发送这个问题。",

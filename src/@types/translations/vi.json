@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "Chưa lưu câu trả lời nào cho câu hỏi này.",
+    "retryAnswer": "Thử trả lời lại"
+  },
   "board": {
     "mobile": {
       "showGroup": "Hiển thị nhóm",

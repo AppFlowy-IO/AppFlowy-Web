@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "Belum ada jawaban yang tersimpan untuk pertanyaan ini.",
+    "retryAnswer": "Coba jawab lagi"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Saya",
   "welcomeText": "Selamat datang di @:appName",

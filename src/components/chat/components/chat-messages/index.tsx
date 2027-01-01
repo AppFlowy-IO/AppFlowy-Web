@@ -209,9 +209,12 @@ export function ChatMessages({ currentUser, onEditQuestion }: {
                     />
                   </div>
                 ) : canRetry && (
-                  <Button variant='outline' size='sm' className='mb-4' onClick={() => void resumeUnansweredQuestion()}>
-                    {t('chat.retryAnswer')}
-                  </Button>
+                  <div className='mb-4 flex flex-col items-start gap-2'>
+                    <p className='text-sm text-text-secondary'>{t('chat.noSavedAnswer')}</p>
+                    <Button variant='outline' size='sm' onClick={() => void resumeUnansweredQuestion()}>
+                      {t('chat.retryAnswer')}
+                    </Button>
+                  </div>
                 )}
               </div>
             );

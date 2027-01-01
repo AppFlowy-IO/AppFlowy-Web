@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "Δεν αποθηκεύτηκε απάντηση για αυτή την ερώτηση.",
+    "retryAnswer": "Νέα προσπάθεια απάντησης"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Me",
   "welcomeText": "Καλωσορίσατε στο @:appName",

@@ -175,6 +175,8 @@
   "newCalendarText": "Neuer Kalender",
   "newBoardText": "Neues Board",
   "chat": {
+    "noSavedAnswer": "Für diese Frage wurde keine Antwort gespeichert.",
+    "retryAnswer": "Antwort erneut anfordern",
     "newChat": "Neuer Chat",
     "inputMessageHint": "Nachricht an @:appName AI",
     "inputLocalAIMessageHint": "Nachricht an @:appName Lokale KI",

@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "इस प्रश्न का कोई उत्तर सहेजा नहीं गया।",
+    "retryAnswer": "उत्तर पाने के लिए फिर कोशिश करें"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "मैं",
   "welcomeText": " @:appName में आपका स्वागत है",

@@ -213,6 +213,8 @@
   "newCalendarText": "새 캘린더",
   "newBoardText": "새 보드",
   "chat": {
+    "noSavedAnswer": "이 질문에 저장된 답변이 없습니다.",
+    "retryAnswer": "답변 다시 시도",
     "newChat": "AI 채팅",
     "inputMessageHint": "AppFlowy AI에게 물어보세요",
     "inputLocalAIMessageHint": "@:appName 로컬 AI에게 물어보세요",

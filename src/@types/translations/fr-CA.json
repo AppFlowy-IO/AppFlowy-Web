@@ -10,6 +10,7 @@
   "youCanAlso": "Vous pouvez aussi",
   "and": "et",
   "chat": {
+    "noSavedAnswer": "Aucune réponse n’a été enregistrée pour cette question.",
     "sources": {
       "label_one": "{{count}} source trouvée",
       "label_other": "{{count}} sources trouvées"

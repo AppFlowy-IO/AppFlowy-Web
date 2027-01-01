@@ -163,6 +163,8 @@
   "newCalendarText": "Novo calendário",
   "newBoardText": "Novo quadro",
   "chat": {
+    "noSavedAnswer": "Nenhuma resposta foi salva para esta pergunta.",
+    "retryAnswer": "Tentar responder novamente",
     "newChat": "Bate-papo com IA",
     "inputMessageHint": "Pergunte a IA @:appName",
     "inputLocalAIMessageHint": "Pergunte a IA local @:appName",

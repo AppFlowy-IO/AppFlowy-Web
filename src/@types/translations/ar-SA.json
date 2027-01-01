@@ -185,6 +185,8 @@
   "newCalendarText": "تقويم جديد",
   "newBoardText": "سبورة جديدة",
   "chat": {
+    "noSavedAnswer": "لم تُحفظ أي إجابة لهذا السؤال.",
+    "retryAnswer": "إعادة محاولة الإجابة",
     "newChat": "الدردشة بالذكاء الاصطناعي",
     "inputMessageHint": "اسأل @:appName AI",
     "inputLocalAIMessageHint": "اسأل @:appName Local AI",

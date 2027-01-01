@@ -178,6 +178,8 @@
   "newCalendarText": "ปฏิทินใหม่",
   "newBoardText": "กระดานใหม่",
   "chat": {
+    "noSavedAnswer": "ยังไม่มีคำตอบที่บันทึกไว้สำหรับคำถามนี้",
+    "retryAnswer": "ลองตอบอีกครั้ง",
     "newChat": "แชท AI",
     "inputMessageHint": "ถาม @:appName AI",
     "inputLocalAIMessageHint": "ถาม @:appName Local AI",

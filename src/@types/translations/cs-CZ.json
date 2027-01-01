@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "K této otázce nebyla uložena žádná odpověď.",
+    "retryAnswer": "Zkusit odpovědět znovu"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Já",
   "welcomeText": "Vítej",

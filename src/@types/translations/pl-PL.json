@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "Nie zapisano odpowiedzi na to pytanie.",
+    "retryAnswer": "Ponów próbę odpowiedzi"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Ja",
   "welcomeText": "Witaj w @:appName",

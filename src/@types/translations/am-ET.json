@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "ለዚህ ጥያቄ የተቀመጠ መልስ የለም።",
+    "retryAnswer": "መልሱን እንደገና ይሞክሩ"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Me",
   "welcomeText": "እንኳን በደህና መጡ @:appName መተግበሪያ ስም",

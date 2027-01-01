@@ -164,6 +164,8 @@
   "newCalendarText": "Новый календарь",
   "newBoardText": "Новая доска",
   "chat": {
+    "noSavedAnswer": "Ответ на этот вопрос не сохранён.",
+    "retryAnswer": "Запросить ответ ещё раз",
     "newChat": "Чат с ИИ",
     "inputMessageHint": "Спросите ИИ @:appName",
     "unsupportedCloudPrompt": "Эта функция доступна только при использовании облака @:appName",
