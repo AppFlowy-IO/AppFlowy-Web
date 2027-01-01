@@ -63,6 +63,31 @@ describe('Flutter math character and selection shortcuts with Yjs', () => {
     persisted(editor);
   });
 
+  it.each([
+    'Pay $10 or $20',
+    'Oak supplies costs $230 in Tokyo. Amber lighting costs $490 in Singapore. Pine repairs costs $352 in Denver.',
+    'From $1,250.50 to $1,500',
+  ])('preserves prices with separate keys and whole-string input in %s', (text) => {
+    for (const wholeString of [false, true]) {
+      const editor = setup();
+
+      if (!wholeString) type(editor, text);
+      else editor.insertText(text);
+      expect(formulas(editor)).toEqual([]);
+      expect(Node.string(editor)).toBe(text);
+      persisted(editor);
+    }
+  });
+
+  it('can still start a numeric equation after a price', () => {
+    const editor = setup();
+
+    type(editor, 'Pay $10 for $2 + 3$');
+    expect(formulas(editor)).toEqual(['2 + 3']);
+    expect(Node.string(editor)).toBe('Pay $10 for $');
+    persisted(editor);
+  });
+
   it('ports Flutter whole-string IME input, including the adjacent-equation guard', () => {
     const editor = setup();
 
