@@ -265,7 +265,12 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
             </DatabaseStickyTopOverlay>
           )}
 
-          <DatabaseStickyBottomOverlay scrollElement={virtualizer.scrollElement}>
+          {/* The inline viewport already fits the rows. Adding the scrollbar's
+              height creates a vertical scroll range that clips the header. */}
+          <DatabaseStickyBottomOverlay
+            scrollElement={virtualizer.scrollElement}
+            className={isDocumentBlock ? 'flex h-0 items-end' : undefined}
+          >
             <DatabaseStickyHorizontalScrollbar
               onScrollLeft={handleScrollLeft}
               ref={bottomScrollbarRef}

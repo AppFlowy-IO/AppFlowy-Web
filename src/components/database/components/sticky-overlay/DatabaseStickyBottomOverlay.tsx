@@ -1,16 +1,20 @@
 import { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
+import { cn } from '@/lib/utils';
+
 function DatabaseStickyBottomOverlay ({
   scrollElement,
+  className,
   children,
 }: {
   scrollElement: Element | null;
+  className?: string;
   children: ReactNode;
 }) {
   return scrollElement ? createPortal(
     <div
-      className={'grid-sticky-overlay'}
+      className={cn('grid-sticky-overlay', className)}
       style={{
         width: '100%',
         position: 'sticky',

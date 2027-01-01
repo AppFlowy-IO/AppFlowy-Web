@@ -60,5 +60,12 @@ test.describe('Embedded Database', () => {
     await expect(dbGrid.getByTestId('grid-new-row')).toBeVisible();
     await expect(dbGrid).toContainText('Name');
     await expect(dbGrid).toContainText('Type');
+
+    // The new grid fits in the document. A scrollbar below the rows would
+    // consume the first wheel event and scroll the header out of view.
+    const viewport = dbGrid.locator('[data-parity-id="dash-widget-grid-scrollbar"]');
+
+    await expect(viewport.locator('.grid-sticky-overlay')).toBeAttached();
+    await expect.poll(() => viewport.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
   });
 });
