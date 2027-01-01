@@ -403,14 +403,14 @@ export const AIMeetingBlock = memo(
 
       useEffect(() => setChatOpen(false), [chatKey]);
 
-      // The page keeps its face before transcription. Only a completed meeting
-      // lends its recap and follow-up shortcuts to the page corner.
-      const completed = !!chatKey && (hasSummary || hasTranscript) && !regenerate.isRegeneratingSummary;
+      // A transcript or an empty Summary tab can precede the saved summary.
+      // Eva stays available on the page while the wrap-up skills wait for it.
+      const summaryReady = !!chatKey && hasSummary && !regenerate.isRegeneratingSummary;
 
       useLayoutEffect(() => {
-        if (!completed || !registerMeeting) return;
+        if (!summaryReady || !registerMeeting) return;
         return registerMeeting(node.blockId, (prompt, skill) => chatRef.current?.runSkill(prompt, skill));
-      }, [completed, node.blockId, registerMeeting]);
+      }, [summaryReady, node.blockId, registerMeeting]);
 
       const showRecorder = WEB_LIVE_MEETINGS_ENABLED && !showWelcome && !isTemplate && !readOnly &&
         (meeting.capturing || (canTranscribe && (localCapture || canStartRecording)));
@@ -701,7 +701,7 @@ export const AIMeetingBlock = memo(
               {/* Keep live words outside the editable, copyable transcript until the turn is final. */}
               {showLiveTranscript && <div ref={setTranscriptSlot} contentEditable={false} />}
             </div>
-            {!registerMeeting && chatKey && workspaceId && !regenerate.isRegeneratingSummary && (
+            {!registerMeeting && summaryReady && workspaceId && (
               <div hidden={chatOpen} contentEditable={false}>
                 <MeetingSkills
                   key={`skills:${chatKey}`}
