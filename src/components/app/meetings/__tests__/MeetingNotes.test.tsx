@@ -6,8 +6,10 @@ import {
 } from '@/application/integrations/meeting-settings';
 import { type MeetingMatches, searchMeetingRows } from '@/application/services/domains/search';
 import * as gridFrames from '@/components/database/components/grid/GridFrames';
+import { RowPeekProjectionContext } from '@/components/database/row-peek/RowPeekProjection';
 
 import { queryMeetings } from '../meeting-query';
+import type { MeetingRecord } from '../meeting-source-rows';
 import { MeetingNotes } from '../MeetingNotes';
 import { MeetingTable } from '../MeetingTable';
 
@@ -24,6 +26,8 @@ let mockSourceFailed = false;
 let mockEmpty = false;
 let mockFilters = {};
 let mockSettings = {};
+let mockRows: MeetingRecord[];
+let mockHost: React.ReactNode;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/components/app/hooks/useServerInfo', () => ({
@@ -59,26 +63,13 @@ jest.mock('@/application/integrations/meeting-aggregate', () => ({
 }));
 jest.mock('../useMeetingSources', () => ({
   useMeetingSources: () => ({
-    rows: mockEmpty
-      ? []
-      : [
-          {
-            rowId: 'row',
-            databaseId: 'db',
-            viewId: 'tab',
-            title: 'Source note',
-            attendees: [],
-            filedIn: 'Roadmap',
-            createdTime: 1,
-            canTrash: false,
-          },
-        ],
+    rows: mockEmpty ? [] : mockRows,
     sources: mockEmpty ? [] : [{ databaseId: 'db', viewId: 'tab', name: 'Roadmap' }],
     searchScope: mockEmpty ? '' : 'db/tab',
     loading: mockSourceLoading,
     failed: mockSourceFailed,
     peek: mockPeek,
-    sourceHosts: <div>Original source</div>,
+    sourceHosts: mockHost ?? <div>Original source</div>,
   }),
 }));
 jest.mock('@/i18n/useAppLocale', () => ({ useAppLocale: () => 'en' }));
@@ -116,6 +107,13 @@ beforeEach(() => {
   mockEmpty = false;
   mockFilters = {};
   mockSettings = {};
+  mockRows = [
+    {
+      rowId: 'row', databaseId: 'db', viewId: 'tab', title: 'Source note',
+      attendees: [], filedIn: 'Roadmap', createdTime: 1, canTrash: false,
+    },
+  ];
+  mockHost = undefined;
   jest.mocked(initializePrivateMeetingDatabase).mockResolvedValue({
     database_id: 'db',
     view_id: 'tab',
@@ -135,6 +133,59 @@ it('skips provisioning when a source exists, dispatches New without forcing a pr
   expect(mockPeek).toHaveBeenCalledWith(expect.objectContaining({ rowId: 'row', viewId: 'tab' }));
   expect(screen.queryByTestId('meeting-row-more-row')).toBeNull();
   expect(mockToView).not.toHaveBeenCalled();
+});
+
+it('peeks in displayed meeting order across databases, skipping folded groups and unrelated rows', async () => {
+  const note = (rowId: string, db: string, month: number, day: number) => ({
+    rowId, databaseId: db, viewId: db + '-tab', title: rowId, createdTime: new Date(2026, month, day).getTime(),
+    attendees: [], filedIn: db, canTrash: false,
+  });
+  const first = note('Launch', 'team', 10, 15);
+  const hidden = note('Planning', 'team', 9, 12);
+  const last = note('Sync', 'sales', 8, 22);
+
+  mockRows = [last, hidden, first];
+  mockSettings = { group: 'month' };
+  mockHost = (
+    <RowPeekProjectionContext.Consumer>
+      {(order) => {
+        const start = order?.(first.viewId, first.rowId);
+        const end = order?.(last.viewId, last.rowId);
+
+        return (
+          <>
+            {start?.property}
+            {start?.next && <button onClick={start.next}>Next note</button>}
+            {end?.previous && <button onClick={end.previous}>Previous note</button>}
+            {start?.previous || end?.next || order?.('other-tab', first.rowId) ? 'Wrong order' : null}
+          </>
+        );
+      }}
+    </RowPeekProjectionContext.Consumer>
+  );
+  const { rerender } = render(view());
+
+  fireEvent.click(screen.getByRole('button', { name: /Oct 2026/ }));
+  expect(screen.queryByText(hidden.title)).toBeNull();
+  fireEvent.click(screen.getByText(first.title));
+  fireEvent.click(screen.getByText('Next note'));
+  fireEvent.click(screen.getByText('Previous note'));
+  expect(screen.queryByText('Wrong order')).toBeNull();
+  expect(mockPeek.mock.calls).toEqual([[first], [last], [first]]);
+
+  const source = screen.getByTestId('meeting-peek-source');
+
+  expect(source.textContent).toBe('team');
+  mockPrepare.mockResolvedValueOnce(false);
+  await act(async () => { fireEvent.click(source); });
+  expect(mockToView).not.toHaveBeenCalled();
+  await act(async () => { fireEvent.click(source); });
+  expect(mockToView).toHaveBeenCalledWith(first.viewId);
+
+  mockRows = [hidden, first];
+  rerender(view());
+  expect(screen.queryByText('Next note')).toBeNull();
+  expect(screen.queryByText('Previous note')).toBeNull();
 });
 
 it('keeps the current note open if a database navigation cannot save its draft', async () => {
@@ -237,9 +288,8 @@ it('shows all 128 meetings from four sources exactly once when Show more cuts ac
     />
   );
 
-  const expected = [...rows]
-    .sort((a, b) => b.createdTime - a.createdTime)
-    .map(({ rowId, title, createdTime, filedIn }) => [
+  const ordered = [...rows].sort((a, b) => b.createdTime - a.createdTime);
+  const expected = ordered.map(({ rowId, title, createdTime, filedIn }) => [
       `meeting-row-${rowId}`, title, new Date(createdTime).toISOString(), filedIn,
     ]);
   const visible = (name: string) =>
@@ -253,9 +303,13 @@ it('shows all 128 meetings from four sources exactly once when Show more cuts ac
   expect(screen.getAllByTestId(/^meeting-row-/)).toHaveLength(100);
   expect(visible('Jan 2027')).toEqual(expected.slice(0, 64));
   expect(visible('Dec 2026')).toEqual(expected.slice(64, 100));
+  fireEvent.click(screen.getAllByTestId('row-expand-button')[99]);
+  expect(mockPeek).toHaveBeenCalledWith(ordered[99], ordered.slice(0, 100));
   fireEvent.click(screen.getByText('dashboard.picker.showMore'));
   expect(screen.getAllByTestId(/^meeting-row-/)).toHaveLength(128);
   expect([...visible('Jan 2027'), ...visible('Dec 2026')]).toEqual(expected);
+  fireEvent.click(screen.getAllByTestId('row-expand-button')[100]);
+  expect(mockPeek).toHaveBeenCalledWith(ordered[100], ordered);
   expect(screen.queryByText('dashboard.picker.showMore')).toBeNull();
 });
 

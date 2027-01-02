@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useMeetingAggregate } from '@/application/integrations/meeting-aggregate';
@@ -8,23 +8,28 @@ import {
 } from '@/application/integrations/meeting-settings';
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_meeting.svg';
 import { notify } from '@/components/_shared/notify';
+import { DatabaseSourceIcon } from '@/components/_shared/view-icon/PageIcon';
 import { useAppOperations } from '@/components/app/app.hooks';
 import { useMeetingDatabaseCreation } from '@/components/app/hooks/useMeetingDatabaseCreation';
 import { useServerInfoState } from '@/components/app/hooks/useServerInfo';
 import { MeetingDatabaseDialog } from '@/components/app/settings/MeetingDatabaseDialog';
 import { DatabaseToolbarSearch } from '@/components/database/components/conditions/DatabaseSearchAction';
 import { useRowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
+import { RowPeekProjectionContext } from '@/components/database/row-peek/RowPeekProjection';
 import { Button } from '@/components/ui/button';
 
 import { meetingGridOptions } from './meeting-grid-options';
 import { isField } from './meeting-query';
 import { startMeetingRequest } from './meeting-request';
+import { MeetingFieldIcon } from './MeetingField';
 import { focus, MeetingError, MeetingLoading, MeetingSection, MeetingSectionSkeleton } from './MeetingSection';
 import { MeetingTable } from './MeetingTable';
 import { MeetingViewOptions, useMeetingConditions } from './MeetingViewControls';
 import { useMeetingQuery } from './useMeetingQuery';
 import { useMeetingSearch } from './useMeetingSearch';
-import { useMeetingSources } from './useMeetingSources';
+import { type MeetingRecord, useMeetingSources } from './useMeetingSources';
+
+type MeetingAddress = Pick<MeetingRecord, 'databaseId' | 'viewId' | 'rowId'>;
 
 type Props = {
   workspaceId: string;
@@ -58,6 +63,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   const peekLayout = useRowPeekLayout();
   const { snapshot, update, ready, failed, synced } = useMeetingAggregate(workspaceId, true);
   const source = useMeetingSources(workspaceId, snapshot.sources, snapshot.settings.selected);
+  const [peekOrder, setPeekOrder] = useState<MeetingAddress[]>([]);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const request = useRef<AbortController>();
@@ -100,6 +106,58 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
   };
 
   const openDatabase = (id: string) => void afterSave(() => toView(id));
+
+  // Keep the order at opening, as on Desktop. Resolve each address against
+  // the current sources so a deleted row or revoked link cannot be reopened.
+  const peekRows = useMemo(() => {
+    if (!peekOrder.length) return [];
+    const live = new Map(source.rows.map((row) => [row.rowId, row]));
+
+    return peekOrder.flatMap(({ databaseId, viewId, rowId }) => {
+      const row = live.get(rowId);
+
+      return row?.databaseId === databaseId && row.viewId === viewId ? [row] : [];
+    });
+  }, [peekOrder, source.rows]);
+
+  const peekActions = (viewId: string, rowId: string) => {
+    const index = peekRows.findIndex((row) => row.viewId === viewId && row.rowId === rowId);
+
+    // A retained editor may outlive its link while a draft is being saved.
+    // Keep its navigation disabled instead of falling back to unrelated rows.
+    if (index < 0) {
+      return peekOrder.some((row) => row.viewId === viewId && row.rowId === rowId) ? {} : undefined;
+    }
+
+    const current = peekRows[index];
+    const display = source.sources.find((item) => item.databaseId === current.databaseId)?.display;
+    const step = (row?: MeetingRecord) => {
+      if (row) return () => void source.peek(row).catch(() => notify.error(t('meetings.actionError')));
+    };
+
+    return {
+      previous: step(peekRows[index - 1]),
+      next: step(peekRows[index + 1]),
+      property: current.filedIn && (
+        <div className='row-property flex items-center gap-2 text-sm'>
+          <div className='property-label flex items-center gap-1.5 text-text-secondary'>
+            <MeetingFieldIcon field='filedIn' />
+            <span className='truncate'>{t('meetings.filedIn')}</span>
+          </div>
+          <Button
+            type='button'
+            variant='ghost'
+            className='h-8 min-w-0 justify-start gap-1.5 px-1 text-sm font-normal underline'
+            data-testid='meeting-peek-source'
+            onClick={() => openDatabase(viewId)}
+          >
+            <DatabaseSourceIcon view={display} className='h-4 w-4 shrink-0 text-text-secondary' />
+            <span className='truncate'>{current.filedIn}</span>
+          </Button>
+        </div>
+      ),
+    };
+  };
 
   // Only the explicit Open action navigates away from the aggregate.
   const openPrivate = async () => {
@@ -152,7 +210,7 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
 
   return (
     <div data-testid='meetings-recent-notes' className='min-w-0'>
-      {source.sourceHosts}
+      <RowPeekProjectionContext.Provider value={peekActions}>{source.sourceHosts}</RowPeekProjectionContext.Provider>
       <MeetingSection
         title={t('meetings.recent')}
         icon={<NotesIcon aria-hidden='true' className='h-5 w-5' />}
@@ -181,7 +239,10 @@ function MeetingNotesView({ workspaceId, busy, onCreate, onSettings, canProvisio
             searching={!!needle.trim()}
             snapshot={snapshot}
             update={update}
-            peek={source.peek}
+            peek={(row, order) => {
+              setPeekOrder(order.map(({ databaseId, viewId, rowId }) => ({ databaseId, viewId, rowId })));
+              return source.peek(row);
+            }}
             trash={source.trash}
             openDatabase={openDatabase}
             onCreateDatabase={controls.onCreateDatabase}

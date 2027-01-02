@@ -46,7 +46,7 @@ interface Props extends ViewProps {
   groups: MeetingGroup[];
   sources: MeetingSource[];
   searching: boolean;
-  peek: (row: MeetingRecord) => Promise<void>;
+  peek: (row: MeetingRecord, order: MeetingRecord[]) => Promise<void>;
   trash: (row: MeetingRecord) => Promise<void>;
   openDatabase: (id: string) => void;
   onCreateDatabase?: () => void;
@@ -242,9 +242,9 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
     ...columns.map((key, i) => `var(--meeting-resize-${key}, ${widths[i]}px)`),
   ];
   const attendeeWidth = widths[columns.indexOf('attendees')];
-  const open = (row: MeetingRecord) => void peek(row).catch(() => notify.error(t('meetings.actionError')));
+  const order: MeetingRecord[] = [];
+  const open = (row: MeetingRecord) => void peek(row, order).catch(() => notify.error(t('meetings.actionError')));
   const folded = (id: string) => !searching && collapsed.has(id);
-  let remaining = limit;
   const count = groups.reduce((total, group) => total + (folded(group.id) ? 0 : group.rows.length), 0);
 
   // All groups inherit the same preview. The handle clears it on commit,
@@ -334,13 +334,14 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
             {groups.map(({ id, label: groupLabel, rows }) => {
               // An insert can fill the page just before a collapsed group.
               // Keep its heading reachable when there is no Show more button.
+              const remaining = limit - order.length;
               const atLimit = remaining === 0;
 
               if (atLimit && count > limit) return null;
               const collapsedGroup = folded(id);
               const visible = collapsedGroup ? [] : rows.slice(0, remaining);
 
-              remaining -= visible.length;
+              order.push(...visible);
               return (
                 <div key={id}>
                   {groupLabel && (
