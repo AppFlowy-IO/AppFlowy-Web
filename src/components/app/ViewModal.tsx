@@ -41,6 +41,7 @@ import {
   type PagePreviewOptions,
   ViewPermissionPendingContext,
 } from '@/components/app/contexts/AppNavigationContext';
+import { useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
 import DatabaseView from '@/components/app/DatabaseView';
 import MoreActions from '@/components/app/header/MoreActions';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
@@ -327,6 +328,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
 
   const ref = useRef<HTMLDivElement | null>(null);
   const [movePageOpen, setMovePageOpen] = useState(false);
+  const meetingWidth = useMeetingChatWidth();
   const sidePanel = previewOptions?.placement === 'side';
   const [panelSearch, setPanelSearch] = usePanelSearch(previewOptions);
 
@@ -618,7 +620,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
             handleClose();
           }
         }}
-        style={{ width: PAGE_PREVIEW_WIDTH }}
+        style={{ width: PAGE_PREVIEW_WIDTH, right: meetingWidth }}
         className='appflowy-scroll-container appflowy-scroller fixed inset-y-0 right-0 z-40 flex flex-col overflow-auto border-l border-line-border bg-background-primary outline-none max-sm:!w-full'
       >
         {/* The reader is still in the chat, so typing must not rename the source. */}
@@ -641,6 +643,7 @@ function ViewModal({ viewId, open, onClose, previewOptions }: {
       disableScrollLock={true}
       disablePortal={false}
       TransitionComponent={Transition}
+      sx={meetingWidth ? { '& .MuiDialog-container': { paddingRight: `${meetingWidth}px` } } : undefined}
       PaperProps={{
         ref,
         // Keep the dialog clear of the comments panel while it is open.

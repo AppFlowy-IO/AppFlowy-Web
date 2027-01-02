@@ -919,6 +919,36 @@ function dragBlock(client: Client, id: string, index: number, target: string) {
 const drag = (client: Client, row: number, index: number, target = 'page') =>
   dragBlock(client, blockAt(client, row), index, target);
 
+describe('meeting block identity during a same-page move', () => {
+  it.each(['page', 'section'])('preserves private chat and passage identities in %s, including undo and redo', (parent) => {
+    const [a, b] = open([
+      { id: 'meeting', type: BlockType.AIMeetingBlock, data: { title: 'Roadmap', web_recording_id: 'active' } },
+      { id: 'notes', type: BlockType.AIMeetingNotesBlock, parent: 'meeting' },
+      { id: 'passage', type: BlockType.Paragraph, text: 'Review budgets', parent: 'notes' },
+      { id: 'section', type: BlockType.Paragraph, text: 'Actions' },
+    ]);
+    const { sharedRoot } = a.editor;
+    const ids = ['meeting', 'notes', 'passage'];
+    const blocks = ids.map((id) => getBlock(id, sharedRoot));
+    const check = (expectedParent: string, first: string) => {
+      // Recreating a Map under the same ID invalidates the server's chat binding.
+      ids.forEach((id, index) => expect(getBlock(id, sharedRoot) === blocks[index]).toBe(true));
+      expect(parentOf(a, 'meeting')).toBe(expectedParent);
+      for (const { editor, doc } of [a, b]) {
+        expect((editor.children[0] as Element).blockId).toBe(first);
+        expect(yDocToSlateContent(doc)?.children).toEqual(editor.children);
+      }
+    };
+
+    dragBlock(a, 'meeting', parent === 'page' ? 2 : 0, parent);
+    check(parent, 'section');
+    a.editor.undo();
+    check('page', 'meeting');
+    a.editor.redo();
+    check(parent, 'section');
+  });
+});
+
 /** What the plus button and the slash menu do, and a word in the new line. */
 function addBlock(client: Client, row: number, kind: BlockType, text: string) {
   run(client, () => CustomEditor.addBelowBlock(client.editor, blockAt(client, row), kind, {}));

@@ -211,6 +211,7 @@ function HoverControlsImpl({
             {/* Mounted only while open: the menu has no exit animation (W8). */}
             {menuOpen && (
               <RowMenu
+                rowId={rowId}
                 actions={actions}
                 onClose={closeMenu}
                 onDelete={openDeleteConfirm}

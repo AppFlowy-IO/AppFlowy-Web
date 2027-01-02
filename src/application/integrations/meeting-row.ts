@@ -216,7 +216,7 @@ export async function prepareMeetingRow(
           if (!dispatched) throwIfAborted(signal);
         },
         onDispatch: () => {
-          if (dispatched) return;
+          // A retry sends the same command, but the reservation can expire between attempts.
           beforeCreate?.();
           dispatched = true;
         },

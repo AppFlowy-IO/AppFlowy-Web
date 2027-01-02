@@ -10,6 +10,7 @@ import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as DuplicateIcon } from '@/assets/icons/duplicate.svg';
 import { AFScroller } from '@/components/_shared/scroller';
 import { useDatabaseRestoreNotice } from '@/components/app/DatabaseRestoreNotice';
+import { MeetingFiledInProperty } from '@/components/app/meetings/MeetingFiledInProperty';
 import { DatabaseRow } from '@/components/database/DatabaseRow';
 import { RowActionsMenu } from '@/components/database/row-peek/RowActionsMenu';
 import { RowPeekBannerActionsProvider } from '@/components/database/row-peek/RowPeekBannerActions';
@@ -99,10 +100,10 @@ function DatabaseRowModal({
 
   const onEscapeKeyDown = useRowPeekEscape(open && !suspended, contentRef, close);
 
-  const openFullPage = async () => {
-    if (!openPage || !(await prepare()) || currentRow.current !== rowId) return;
+  const openAndClose = async (navigate: () => void | Promise<void>) => {
+    if (!(await prepare()) || currentRow.current !== rowId) return;
     try {
-      await openPage(rowId);
+      await navigate();
       if (currentRow.current === rowId) closeImmediately();
     } catch {
       toast.error(t('chat.openPagePreviewFailedToast'));
@@ -169,7 +170,7 @@ function DatabaseRowModal({
               onClose={close}
               onEscapeKeyDown={onEscapeKeyDown}
               onModeChange={setMode}
-              onOpenFullPage={openPage ? () => void openFullPage() : undefined}
+              onOpenFullPage={openPage ? () => void openAndClose(() => openPage(rowId)) : undefined}
               onOpenNewTab={canOpenNewTab ? openNewTab : undefined}
               prepare={prepare}
               shareUrl={rowUrl?.toString()}
@@ -226,7 +227,10 @@ function DatabaseRowModal({
             <AFScroller key={rowId} overflowXHidden className='appflowy-scroll-container w-full flex-1'>
               {/* This row was opened by the user, wherever its database is shown. */}
               <TitleAutoFocusContext.Provider value={true}>
-                <DatabaseRow rowId={rowId} />
+                <DatabaseRow
+                  rowId={rowId}
+                  leadingProperty={side && <MeetingFiledInProperty onNavigate={openAndClose} />}
+                />
               </TitleAutoFocusContext.Provider>
             </AFScroller>
           </div>

@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -8,7 +8,15 @@ import { filterOwnedTabViewIds } from '@/application/database-yjs/dashboard-owne
 import { publishDatabasePageSelection } from '@/application/database-yjs/database-page-state';
 import { PageService, ViewService } from '@/application/services/domains';
 import { SyncContext } from '@/application/services/js-services/sync-protocol';
-import { View, ViewComponentProps, ViewLayout, YDatabase, YjsDatabaseKey, YjsEditorKey } from '@/application/types';
+import {
+  UIVariant,
+  View,
+  ViewComponentProps,
+  ViewLayout,
+  YDatabase,
+  YjsDatabaseKey,
+  YjsEditorKey,
+} from '@/application/types';
 import {
   isDashboardOwnedView,
   isDatabaseContainer,
@@ -36,6 +44,8 @@ import { Database } from '@/components/database';
 import { loadDashboard } from '@/components/database/dashboard/load';
 import { useContainerVisibleViewIds } from '@/components/database/hooks';
 import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
+import { isEvaDatabaseTab } from '@/components/editor/components/blocks/ai-meeting/PageDatabases';
+import { PageEva } from '@/components/editor/components/blocks/ai-meeting/PageEva';
 import { Button } from '@/components/ui/button';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 import { Log } from '@/utils/log';
@@ -51,6 +61,8 @@ type DatabaseViewProps = ViewComponentProps & {
   bindViewSync?: (doc: ViewComponentProps['doc']) => SyncContext | null;
   /** Only the main page owns the app header's selected database tab. */
   isRouteView?: boolean;
+  /** Only the resolved database tab can determine whether it supports page chat. */
+  unsupportedTabFallback?: ReactNode;
 };
 
 const DATABASE_CONTAINER_RETRY_DELAYS_MS = [500, 1500, 3000] as const;
@@ -563,6 +575,13 @@ function DatabaseView(props: DatabaseViewProps) {
   // The Y.js observers will trigger re-render when data arrives via sync
   if (!activeViewId || !doc || !database || !hasViews) return skeleton;
 
+  // The selected tab owns its filters. The database collab and folder container
+  // can each back several tabs, and neither identifies the user's visible view.
+  // A row loads its own editor after the tab. Leave the corner to that editor throughout.
+  const tab = props.isRouteView && props.variant === UIVariant.App && !props.isTemplateThumb &&
+    !panelSearch && !onCloseRowPeek && !rowId && !modalRowId && databaseViews?.get(activeViewId);
+  const showEva = tab && isEvaDatabaseTab(tab);
+
   return (
     <div
       key={databasePageId}
@@ -601,6 +620,17 @@ function DatabaseView(props: DatabaseViewProps) {
             </div>
           ) : null}
         </>
+      )}
+
+      {tab && !showEva && props.unsupportedTabFallback}
+      {showEva && (
+        <PageEva
+          database
+          workspaceId={props.workspaceId}
+          sourceId={activeViewId}
+          title={tab.get(YjsDatabaseKey.name) || pageMeta.name || ''}
+          readOnly={props.readOnly || props.canWrite === false || readOnlyTab}
+        />
       )}
 
       <Suspense fallback={skeleton}>

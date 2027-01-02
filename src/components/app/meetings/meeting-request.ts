@@ -2,6 +2,17 @@ import { determineErrorType, ErrorType } from '@/application/utils/error-utils';
 import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
 import { isUnsupportedRouteError } from '@/utils/errors';
 
+export function subscribeOnline(refresh: () => void) {
+  window.addEventListener('online', refresh);
+  window.addEventListener('offline', refresh);
+  return () => {
+    window.removeEventListener('online', refresh);
+    window.removeEventListener('offline', refresh);
+  };
+}
+
+export const isOnline = () => navigator.onLine !== false;
+
 const retryDelays = [1_000, 4_000, 8_000];
 
 function retryMode(error: unknown) {
@@ -28,24 +39,33 @@ function retryMode(error: unknown) {
 export function startMeetingRequest<T>(
   load: (signal: AbortSignal) => Promise<T>,
   success: (value: T) => void,
-  failure: (error: unknown, retryable: boolean) => void
+  failure: (error: unknown, retryable: boolean) => void,
+  retryWindow = { until: 0 }
 ) {
   const controller = new AbortController();
   const { signal } = controller;
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopFocus: (() => void) | undefined;
-  let retryAfter = 0;
 
   function stopWaiting() {
     clearTimeout(timer);
+    timer = undefined;
     stopFocus?.();
     stopFocus = undefined;
     window.removeEventListener('online', run);
   }
 
   function run() {
-    if (signal.aborted || Date.now() < retryAfter) return;
+    if (signal.aborted) return;
+    const remaining = retryWindow.until - Date.now();
+
+    if (remaining > 0) {
+      clearTimeout(timer);
+      timer = setTimeout(run, remaining);
+      return;
+    }
+
     if (navigator.onLine === false) {
       window.addEventListener('online', run);
       return;
@@ -60,14 +80,14 @@ export function startMeetingRequest<T>(
         if (signal.aborted) return;
         const mode = retryMode(error);
 
-        failure(error, mode !== 'stop');
-        if (mode === 'stop') return;
         // Once the timed attempts run out, wait for a focus or reconnect.
         const delay = mode === 'backoff' ? retryDelays[attempt++] : undefined;
         const seconds = (error as { retryAfterSecs?: number })?.retryAfterSecs;
         const minimum = seconds && seconds > 0 ? seconds * 1000 : 0;
 
-        retryAfter = Date.now() + minimum;
+        if (mode !== 'stop') retryWindow.until = Date.now() + minimum;
+        failure(error, mode !== 'stop');
+        if (signal.aborted || mode === 'stop') return;
         stopFocus = onMeetingFocus(run);
         window.addEventListener('online', run);
         if (delay !== undefined) timer = setTimeout(run, Math.max(delay, minimum));

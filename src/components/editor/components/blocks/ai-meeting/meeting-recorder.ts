@@ -13,11 +13,15 @@ import {
   type MeetingAudioSource,
   MeetingRecordingError,
   MeetingTranscription,
+  type MeetingUsageStop,
   type TranscriptionState,
 } from '@/application/integrations/meeting-transcription';
+import { submitMeetingUsage, usageReportOutcome } from '@/application/integrations/meeting-usage';
+import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
 import type { YjsEditor } from '@/application/slate-yjs';
 import { getBlock, getChildrenArray } from '@/application/slate-yjs/utils/yjs';
 import { type AIMeetingBlockData, type YDoc, YjsEditorKey } from '@/application/types';
+import { getCloudBaseURL } from '@/utils/cloud-base-url';
 
 import { hasEmptyTranscript, isLiveMeeting, isMeetingTranscript, readMeetingData, updateMeetingData } from './ai-meeting.import';
 import { createLiveTranscriptWriter } from './ai-meeting.live-transcript';
@@ -45,8 +49,22 @@ interface RecordingOptions extends MeetingDocument {
   onFinished?: () => void;
 }
 
+type PendingUsage = { seconds: number; failure?: unknown };
+
+// Keep the amount for reconciliation, but never let a later recording
+// resubmit it while the original request is in flight or its outcome is unknown.
+function persistUsage(editor: YjsEditor, blockId: string, seconds: number, failure?: unknown) {
+  const uncertain = seconds > 0 && usageReportOutcome(failure) === 'unknown';
+
+  updateMeetingData(editor, blockId, {
+    pending_billing_duration: seconds,
+    web_pending_billing_uncertain: uncertain || undefined,
+  });
+}
+
 interface Snapshot {
   active?: ActiveRecording;
+  usageStop?: MeetingUsageStop;
   error?: { target: MeetingTarget; failure: unknown; interruptedSessionId?: string };
   backups: MeetingBackup[];
   attached?: boolean;
@@ -156,6 +174,7 @@ export class MeetingRecorder {
   private abandonSession?: () => void;
   private attachments = 0;
   private deferred = new Set<string>();
+  private pendingUsage = new Map<MeetingTarget, () => void>();
 
   constructor(
     readonly workspaceId: string,
@@ -209,6 +228,10 @@ export class MeetingRecorder {
 
   dismissInterruption(id: string) {
     if (this.snapshot.error?.interruptedSessionId === id) this.publish({ error: undefined });
+  }
+
+  dismissUsageStop() {
+    this.publish({ usageStop: undefined });
   }
 
   attach() {
@@ -288,15 +311,87 @@ export class MeetingRecorder {
     }
   }
 
-  interrupt = () => this.interruptSession?.();
+  interrupt = () => {
+    this.pendingUsage.forEach((cancel) => cancel());
+    this.interruptSession?.();
+  };
 
   revoke = (payload?: { viewId?: string | null }) => {
     const { active } = this.snapshot;
     const id = payload?.viewId;
 
-    if (id && active && [active.viewId, active.databaseViewId, active.databaseId, active.rowId].includes(id))
-      this.abandonSession?.();
+    if (!id) return;
+    const affected = (target: MeetingTarget) =>
+      [target.viewId, target.databaseViewId, target.databaseId, target.rowId].includes(id);
+
+    this.pendingUsage.forEach((cancel, target) => {
+      if (affected(target)) cancel();
+    });
+    if (active && affected(active)) this.abandonSession?.();
   };
+
+  // Only the recorder that incurred usage can retry it. Never charge the
+  // viewer of a shared note based solely on a synced duration.
+  private retryUsage(
+    target: MeetingTarget,
+    { seconds, failure }: PendingUsage,
+    editor: YjsEditor,
+    current: () => boolean,
+    release?: () => void
+  ) {
+    const doc = editor.sharedRoot.doc;
+    const delays = [1_000, 4_000, 15_000];
+    let attempt = 0;
+    let retryAfter = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const valid = () => {
+      if (this.pendingUsage.get(target) !== cancel || !current()) return false;
+      const data = readMeetingData(editor, target.blockId);
+
+      return data?.pending_billing_duration === seconds && !data.web_recording_id && data.recording_state === 'recorded';
+    };
+
+    const cancel = () => {
+      if (this.pendingUsage.get(target) !== cancel) return;
+      this.pendingUsage.delete(target);
+      clearTimeout(timer);
+      window.removeEventListener('online', retry);
+      doc?.off('destroy', cancel);
+      release?.();
+    };
+
+    const retry = async () => {
+      if (Date.now() < retryAfter) return;
+      clearTimeout(timer);
+      if (!valid()) return cancel();
+      if (navigator.onLine === false) return;
+      window.removeEventListener('online', retry);
+      try {
+        persistUsage(editor, target.blockId, seconds);
+        await submitMeetingUsage(target.workspaceId, seconds);
+      } catch (error) {
+        if (valid()) persistUsage(editor, target.blockId, seconds, error);
+        schedule(error);
+        return;
+      }
+
+      if (valid()) persistUsage(editor, target.blockId, 0);
+      cancel();
+    };
+
+    const schedule = (error: unknown) => {
+      if (!valid() || usageReportOutcome(error) !== 'retry' || attempt >= delays.length) return cancel();
+      const minimum = Number((error as { retryAfterSecs?: number })?.retryAfterSecs) * 1000 || 0;
+
+      retryAfter = Date.now() + minimum;
+      window.addEventListener('online', retry);
+      timer = setTimeout(retry, Math.max(delays[attempt++], minimum));
+    };
+
+    this.pendingUsage.set(target, cancel);
+    doc?.on('destroy', cancel);
+    schedule(failure);
+  }
 
   async start(options: RecordingOptions) {
     const { target, source, transcriptId, pendingDuration, language, speakerLabels, onFinished } = options;
@@ -320,6 +415,10 @@ export class MeetingRecorder {
     const identify = speakerLabels && initial.speaker_labels !== false;
     const attempt = ++this.attempt;
     const id = uuid();
+    const account = captureTokenSession();
+    const server = getCloudBaseURL();
+    let unreported: PendingUsage | undefined;
+    let detached = false;
     let started = false;
     let hasTranscript = false;
     let lastFrameMs = 0;
@@ -328,7 +427,7 @@ export class MeetingRecorder {
     let lost = false;
     let checkpoint: MeetingCheckpoint | undefined;
     const writeTurn = createLiveTranscriptWriter(editor, blockId, transcriptId, identify);
-    const release = doc && this.retain?.(doc as YDoc);
+    const release = doc ? this.retain?.(doc as YDoc) : undefined;
     const current = () => this.snapshot.active?.session === session;
     // Read on the existing recording clock. Paused time doesn't count, and
     // the editor doesn't need a re-render for each 100 ms audio frame.
@@ -358,6 +457,7 @@ export class MeetingRecorder {
 
     const interrupt = () => {
       if (!current()) return;
+      detached = true;
       interrupted = true;
       void session.stop();
     };
@@ -414,7 +514,14 @@ export class MeetingRecorder {
         }
       }
 
-      release?.();
+      if (unreported && !detached && hasTranscript && account.userId === this.userId) {
+        const sameAccount = () => isTokenSessionCurrent(account) && getCloudBaseURL() === server;
+
+        this.retryUsage(target, unreported, editor, sameAccount, release);
+      } else {
+        release?.();
+      }
+
       this.interruptSession = undefined;
       this.abandonSession = undefined;
       this.setPartial('');
@@ -483,6 +590,7 @@ export class MeetingRecorder {
         lastFrameMs = session.elapsedMs;
         if (level > 0) lastSoundMs = lastFrameMs;
         this.levelListeners.forEach((listener) => listener(level));
+        return level > 0;
       },
       onPartial: (partial, turn) => {
         if (!current() || lost) return;
@@ -499,12 +607,17 @@ export class MeetingRecorder {
         if (!recoverable) interrupted = true;
         fail(failure, started && !recoverable ? id : undefined);
       },
-      onPendingDuration: (seconds) => {
+      onUsageStop: (usageStop) => {
+        // Capture can stop early even when every audio frame was acknowledged.
+        if (current() && !lost) this.publish({ usageStop });
+      },
+      onPendingDuration: (seconds, failure) => {
         if (!current() || lost) return;
         const data = read();
 
         if (started || (pendingDuration && canStart(data) && data.pending_billing_duration === pendingDuration)) {
-          updateMeetingData(editor, blockId, { pending_billing_duration: seconds });
+          if (started) unreported = seconds > 0 ? { seconds, failure } : undefined;
+          persistUsage(editor, blockId, seconds, failure);
         }
       },
     });
@@ -515,10 +628,11 @@ export class MeetingRecorder {
     doc?.on('afterTransaction', checkOwnership);
     this.publish({
       active: { ...target, session, inputIssue, state: 'starting' },
+      usageStop: undefined,
       error: undefined,
     });
     try {
-      await session.start(source, pendingDuration, language, identify);
+      await session.start(source, initial.web_pending_billing_uncertain ? 0 : pendingDuration, language, identify);
     } catch (error) {
       finish();
       fail(error);

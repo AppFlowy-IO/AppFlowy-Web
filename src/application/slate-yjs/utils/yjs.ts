@@ -803,6 +803,28 @@ export function dataStringTOJson(data: string): object {
   }
 }
 
+// A meeting's private history is bound to its original Y.Map, not just its ID.
+// Moving a containing block must keep that map and all its evidence intact too.
+export function containsMeeting(sharedRoot: YSharedRoot, block: YBlock): boolean {
+  const stack = [block];
+  const visited = new Set<YBlock>();
+
+  while (stack.length) {
+    const current = stack.pop();
+
+    if (!current || visited.has(current)) continue;
+    if (current.get(YjsEditorKey.block_type) === BlockType.AIMeetingBlock) return true;
+    visited.add(current);
+    getChildrenArray(current.get(YjsEditorKey.block_children), sharedRoot)?.forEach((id) => {
+      const child = getBlock(id, sharedRoot);
+
+      if (child) stack.push(child);
+    });
+  }
+
+  return false;
+}
+
 export function moveNode(sharedRoot: YSharedRoot, sourceBlock: YBlock, targetParent: YBlock, targetIndex: number) {
   Log.debug(
     'moveNode:',
@@ -812,6 +834,24 @@ export function moveNode(sharedRoot: YSharedRoot, sourceBlock: YBlock, targetPar
     'at index',
     targetIndex
   );
+
+  if (containsMeeting(sharedRoot, sourceBlock)) {
+    const id = sourceBlock.get(YjsEditorKey.block_id);
+    const parent = getBlock(sourceBlock.get(YjsEditorKey.block_parent), sharedRoot);
+    const from = parent && getChildrenArray(parent.get(YjsEditorKey.block_children), sharedRoot);
+    const to = getChildrenArray(targetParent.get(YjsEditorKey.block_children), sharedRoot);
+    const index = from?.toArray().indexOf(id) ?? -1;
+
+    if (!from || !to || index < 0 || targetIndex < 0) return;
+    // The drop index is measured before removal, even within the same parent.
+    const destination = from === to && targetIndex > index ? targetIndex - 1 : targetIndex;
+
+    if (from === to && destination === index) return id;
+    from.delete(index, 1);
+    to.insert(Math.min(destination, to.length), [id]);
+    if (parent !== targetParent) sourceBlock.set(YjsEditorKey.block_parent, targetParent.get(YjsEditorKey.block_id));
+    return id;
+  }
 
   const copiedBlockId = deepCopyBlock(sharedRoot, sourceBlock);
 
@@ -1113,6 +1153,7 @@ function resetCopiedMeeting(sharedRoot: YSharedRoot, block: YBlock) {
 
   delete data.web_recording_id;
   delete data.pending_billing_duration;
+  delete data.web_pending_billing_uncertain;
   block.set(YjsEditorKey.block_data, serializeBlockData(BlockType.AIMeetingBlock, data));
 }
 

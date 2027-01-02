@@ -299,6 +299,26 @@ test('Stop retains the audible WAV when no provider words arrive', async ({ page
   expect(summaryRequests).toHaveLength(0);
 });
 
+test('Stop summarizes acknowledged audio when the usage response is lost', async ({ page, integrationsURL }) => {
+  const { block, saved, summaryRequests } = await openMeeting(page, integrationsURL);
+  let reports = 0;
+
+  await page.route('**/v2/update-used-transcribe-duration', (route) => {
+    reports++;
+    return route.abort('timedout');
+  });
+  await block.getByRole('button', { name: 'Start transcribing' }).click();
+  await expect(saved).toContainText('Launch on Friday.');
+  await block.getByRole('button', { name: 'Stop transcribing' }).click();
+  await expect(saved).toContainText('"recording_state":"recorded"');
+  await expect(saved).toContainText('"web_pending_billing_uncertain":true');
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(saved).toContainText('Friday launch confirmed.');
+  await expect.poll(() => page.evaluate(readBackup)).toBeUndefined();
+  expect(summaryRequests[1]).toContain('Launch on Friday.');
+  expect(reports).toBe(1);
+});
+
 test('Transcript shows live words in place before the turn is saved', async ({ page, integrationsURL }) => {
   const { block, saved, sendPartial } = await openMeeting(page, integrationsURL, true);
   const content = block.locator('.ai-meeting-content');

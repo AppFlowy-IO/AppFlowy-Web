@@ -5,15 +5,17 @@ import { test as bdd } from 'playwright-bdd';
 import { v5 as uuidv5 } from 'uuid';
 
 import { calendarMeetingPage, createCalendarMeetingPage } from '../../src/application/integrations/meeting-page-payload';
-import type { CreateSpaceWithInitialPageResponse } from '../../src/application/types';
-import type { MeetingDecision } from '../../src/application/services/js-services/http/meeting-api';
+import { type CreateSpaceWithInitialPageResponse, SpacePermission } from '../../src/application/types';
 
 import { signInWithPasswordViaUi } from './auth-flow-helpers';
 import { createConfirmedPasswordUser, DEFAULT_LOCAL_FIXTURE_PASSWORD } from './auth-utils';
 import { apiGet, apiPost } from './dashboard-shared-helpers';
 import { createFixtureGrid } from './page-context-fixture';
 import { signInPageContextActor } from './page-context-manifest';
+import { grantWorkspaceProSubscription } from './subscription-test-helpers';
 import { generateRandomEmail } from './test-config';
+
+import type { MeetingDecision } from '../../src/application/services/js-services/http/meeting-api';
 
 export interface MeetingCloud {
   request: APIRequestContext;
@@ -121,15 +123,7 @@ export const test = bdd.extend<{ meetingCloud: MeetingCloud; peers: Participants
     localService('APPFLOWY_GOTRUE_BASE_URL');
     localService('APPFLOWY_WS_BASE_URL');
     localService('BASE_URL');
-    const email = generateRandomEmail('example.test');
-    const password = DEFAULT_LOCAL_FIXTURE_PASSWORD;
-
-    await createConfirmedPasswordUser(request, email, password);
-    const { token } = await signInPageContextActor(request, email, password);
-    const verify = await request.get(`${url}/api/user/verify/${encodeURIComponent(token)}`);
-
-    expect(verify.status()).toBe(200);
-    expect((await verify.json()).code).toBe(0);
+    const { email, password, token } = await createMeetingActor(request, url);
     const { latest_workspace_id: workspaceId } = await apiGet<{ latest_workspace_id: string }>(
       request,
       token,
@@ -149,6 +143,46 @@ export const test = bdd.extend<{ meetingCloud: MeetingCloud; peers: Participants
     });
   },
 });
+
+async function createMeetingActor(request: APIRequestContext, url: string) {
+  const email = generateRandomEmail('example.test');
+  const password = DEFAULT_LOCAL_FIXTURE_PASSWORD;
+
+  await createConfirmedPasswordUser(request, email, password);
+  const { token } = await signInPageContextActor(request, email, password);
+  const verify = await request.get(`${url}/api/user/verify/${encodeURIComponent(token)}`);
+
+  expect(verify.status()).toBe(200);
+  expect((await verify.json()).code).toBe(0);
+  return { email, password, token };
+}
+
+export async function joinMeetingWorkspace(owner: MeetingCloud): Promise<MeetingCloud> {
+  const { request, url, workspaceId } = owner;
+  const { email, password, token } = await createMeetingActor(request, url);
+  const path = `/api/workspace/${workspaceId}/invite-code`;
+
+  // Hosted Cloud limits a free workspace to its owner. The fixture created
+  // this workspace for this scenario, independently of any browser session.
+  grantWorkspaceProSubscription(workspaceId);
+  const invite = await apiPost<{ code: string | null }>(request, owner.token, path, { validity_period_hours: 24 });
+  const code = invite.code ?? (await apiGet<{ code: string | null }>(request, owner.token, path)).code;
+
+  expect(code).toBeTruthy();
+  await apiPost(request, token, '/api/workspace/join-by-invite-code', { code });
+  return {
+    request,
+    url,
+    token,
+    workspaceId,
+    async openApp(page) {
+      const meetings = `/app/${workspaceId}/meetings`;
+
+      await signInWithPasswordViaUi(page, email, password, 0, meetings);
+      await expect(page).toHaveURL(new URL(meetings, localService('BASE_URL')).href);
+    },
+  };
+}
 
 export async function createMeetingNote(cloud: MeetingCloud, title: string) {
   const page = calendarMeetingPage(
@@ -182,13 +216,18 @@ export async function createMeetingNote(cloud: MeetingCloud, title: string) {
   return created.view_id;
 }
 
-export async function createMeetingGrid({ request, token, workspaceId }: MeetingCloud, name: string, tabName = name) {
+export async function createMeetingGrid(
+  { request, token, workspaceId }: MeetingCloud,
+  name: string,
+  tabName = name,
+  permission = SpacePermission.Public
+) {
   const parent = randomUUID();
 
   await apiPost(request, token, `/api/workspace/${workspaceId}/space`, {
     view_id: parent,
     name: 'Team notes',
-    space_permission: 0,
+    space_permission: permission,
     space_icon: '',
     space_icon_color: '',
   });

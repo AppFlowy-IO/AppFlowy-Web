@@ -1387,11 +1387,74 @@ describe('http_api client (unit)', () => {
     store();
     clearHttpResponseCaches();
     await expect(replay(error(304))).rejects.toBeDefined();
+    store();
+    const inFlight = error(304);
+    const concurrent = error(304);
+    const revoked = error(304);
+
     for (let index = 0; index < 40; index++) {
       save({ config: page({ cursor: 'page-' + index }), headers: { etag }, data });
     }
+    expect(page().headers['If-None-Match']).toBeUndefined();
+    save({ config: page({ cursor: 'unrelated' }), headers: { 'cache-control': 'no-store' }, data });
+    expect(await replay(inFlight)).toMatchObject({ status: 200, data });
+    await expect(replay({ ...error(403), config: page({ cursor: 'denied' }) })).rejects.toBeDefined();
+    expect(await replay(concurrent)).toMatchObject({ status: 200, data });
+    await expect(replay(error(403))).rejects.toBeDefined();
+    await expect(replay(revoked)).rejects.toBeDefined();
     expect(page({ cursor: 'page-0' }).headers['If-None-Match']).toBeUndefined();
     expect(page({ cursor: 'page-39' }).headers['If-None-Match']).toBe(etag);
+    const pending = { ...error(304), config: page({ cursor: 'page-39' }) };
+
+    clearHttpResponseCaches();
+    await expect(replay(pending)).rejects.toBeDefined();
+    store();
+    const privatePage = error(304);
+
+    save({ config: page(), headers: { etag, 'cache-control': 'no-store' }, data });
+    await expect(replay(privatePage)).rejects.toBeDefined();
+  });
+
+  it('revalidates Meeting Notes with a separate ETag per cursor and replays each 304 in order', async () => {
+    const { initAPIService } = await import('../core');
+    const { listMeetingNoteRows } = await import('@/application/integrations/meeting-rows');
+
+    initAPIService(baseConfig);
+    const request = mockAxiosInstance.interceptors.request.use.mock.calls[1][0] as (config: any) => any;
+    const [save, replay] = mockAxiosInstance.interceptors.response.use.mock.calls[1] as any;
+    const session = { generation: 1, userId: 'member' };
+    const { signal } = new AbortController();
+    const pages = [
+      { items: [{ row_id: 'newer' }], next_cursor: 'opaque&token', has_more: true },
+      { items: [{ row_id: 'older' }], next_cursor: null, has_more: false },
+    ];
+    const validators: string[] = [];
+
+    mockAxiosInstance.get.mockImplementation(async (url, options) => {
+      const config = request({ method: 'get', url, headers: {}, ...(options as object) });
+      const index = config.params.cursor === pages[0].next_cursor ? 1 : 0;
+      const headers = { etag: `W/"meeting-${index}"` };
+      const validator = config.headers['If-None-Match'];
+
+      if (validator) {
+        validators.push(validator);
+        return replay({ isAxiosError: true, config, response: { status: 304, headers } });
+      }
+
+      return save({ config, status: 200, headers, data: { code: 0, data: pages[index] } });
+    });
+
+    const load = async () => {
+      const first = await listMeetingNoteRows('work', session, signal);
+      const second = await listMeetingNoteRows('work', session, signal, first.next_cursor!);
+
+      return [first, second];
+    };
+
+    expect(await load()).toEqual(pages);
+    expect(validators).toEqual([]);
+    expect(await load()).toEqual(pages);
+    expect(validators).toEqual(['W/"meeting-0"', 'W/"meeting-1"']);
   });
 
   it('keeps native connection capabilities separate from cached web server info', async () => {

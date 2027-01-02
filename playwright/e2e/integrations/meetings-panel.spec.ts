@@ -427,6 +427,72 @@ test('combines linked sources, opens the original row and filters across locatio
   await expect(other).toBeVisible();
 });
 
+test('a slow meeting opens with progress in the side peek and keeps both row icons', async ({
+  page,
+  integrationsURL,
+}, info) => {
+  let release!: () => void;
+  const loading = new Promise<void>((resolve) => { release = resolve; });
+
+  await page.exposeFunction('waitForMeetingView', () => loading);
+  const [first] = sources;
+  const { meetings } = await setup(page, integrationsURL, { openMeetings: false, fixtureSources: [first] });
+
+  await page.route('**/aggregate-databases/meeting_notes/rows*', (route) => route.fulfill({
+    json: {
+      code: 0,
+      data: {
+        items: [{
+          database_id: first.databaseId, view_id: first.viewId, row_id: first.rowId,
+          view_name: first.name, title: first.rowTitle, created_at: 1800000000, last_modified: 1800000000,
+          created_by: null, last_edited_by: null, can_write: true, attendee_ids: [], external_attendees: [],
+        }],
+        has_more: false,
+        next_cursor: null,
+      },
+    },
+  }));
+  await page.getByRole('button', { name: 'Meetings', exact: true }).click();
+  const row = meetings.getByTestId(`meeting-row-${first.rowId}`);
+  const title = row.getByRole('button', { name: first.rowTitle });
+  const expand = row.getByTestId('row-expand-button');
+  const side = page.getByTestId('database-side-peek');
+  // An intermediate hidden commit restarts the slide-in animation even
+  // when the loading panel and the final editor both end up visible.
+  const visibility = await side.evaluateHandle((panel) => {
+    const changes: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const record of records) changes.push(record.oldValue === null ? 'hide' : 'show');
+    });
+
+    observer.observe(panel, { attributeFilter: ['hidden'], attributeOldValue: true });
+    return () => {
+      observer.disconnect();
+      return changes;
+    };
+  });
+
+  try {
+    await row.hover();
+    await expand.click();
+    await expect(side.getByRole('status')).toBeVisible();
+    await expect(side.locator('.row-peek[aria-busy="true"]')).toHaveAttribute('data-peek-mode', 'side');
+    await expect(title.locator('svg')).toBeVisible();
+    await expect(expand.locator('svg')).toBeVisible();
+    await expect(row.locator('[aria-busy="true"], [role="progressbar"], .animate-progress-container')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('meeting-side-loading.png'), animations: 'disabled' });
+    await page.evaluate(() => document.documentElement.setAttribute('data-dark-mode', 'true'));
+    await page.screenshot({ path: info.outputPath('meeting-side-loading-dark.png'), animations: 'disabled' });
+  } finally {
+    release();
+  }
+
+  await expect(side.getByTestId('row-title-input')).toHaveText(first.rowTitle);
+  await expect(side.locator('.row-peek[aria-busy="true"]')).toHaveCount(0);
+  await expect(title).toBeEnabled();
+  expect(await visibility.evaluate((stop) => stop())).toEqual(['show']);
+});
+
 test('Meeting row hover highlights only the active control and preserves Grid geometry', async ({
   page,
   integrationsURL,
@@ -450,15 +516,30 @@ test('Meeting row hover highlights only the active control and preserves Grid ge
   const idleWidth = (await title.boundingBox())!.width;
   const initialRow = await row.boundingBox();
 
-  await title.hover();
+  expect(initialRow!.height).toBe(36);
+  for (const button of [title, filedIn]) {
+    const bounds = (await button.boundingBox())!;
+    const icon = (await button.locator('svg').first().boundingBox())!;
+    const cell = (await button.locator('..').boundingBox())!;
+
+    expect(bounds.height).toBe(30);
+    expect(icon.x - bounds.x).toBe(6);
+    expect(icon.x - cell.x).toBe(8);
+  }
+
+  await title.hover({ position: { x: 16, y: 1 } });
   await grid.screenshot({ path: info.outputPath('title-hover.png'), animations: 'disabled' });
   await expect(row).toHaveCSS('background-color', clear);
   await expect(title).not.toHaveCSS('background-color', clear);
   await expect(filedIn).toHaveCSS('background-color', clear);
   await expect(menu).toHaveCSS('opacity', '1');
   await expect(peek).toBeVisible();
-  expect((await peek.boundingBox())!.width).toBe(26);
-  expect((await title.boundingBox())!.width).toBe(idleWidth - 26);
+  const peekBounds = (await peek.boundingBox())!;
+  const titleBounds = (await title.boundingBox())!;
+
+  expect(peekBounds.width).toBe(26);
+  expect(peekBounds.x - titleBounds.x - titleBounds.width).toBe(4);
+  expect(titleBounds.width).toBe(idleWidth - peekBounds.width - 4);
   expect(await row.boundingBox()).toEqual(initialRow);
   await expect(other.getByTestId('row-expand-button')).toBeHidden();
   await expect(other.getByTestId(`meeting-row-more-${second.rowId}`)).toHaveCSS('opacity', '0');
@@ -470,7 +551,7 @@ test('Meeting row hover highlights only the active control and preserves Grid ge
   await expect(row).toHaveCSS('background-color', clear);
   await expect(title).toHaveCSS('background-color', clear);
   await expect(peek).toBeVisible();
-  await filedIn.hover();
+  await filedIn.hover({ position: { x: 16, y: 1 } });
   await expect(filedIn).not.toHaveCSS('background-color', clear);
   await expect(filedIn).toHaveCSS('text-decoration-line', 'none');
   await expect(title).toHaveCSS('background-color', clear);
@@ -526,7 +607,7 @@ test('Filed in stays aligned to the row and clipped titles are readable by keybo
     await filedIn.press('Enter');
     const picker = page.getByRole('dialog');
 
-    await expect(picker.getByText('Open a meeting database')).toHaveCSS('color', primary);
+    await expect(picker.getByText('Move to', { exact: true })).toHaveCSS('color', primary);
     await expect(picker.getByRole('button', { name: /My meetings/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(picker.getByRole('alert')).toHaveCount(0);
 
@@ -685,6 +766,32 @@ test('reconciles remote source selection and trashes only the original database 
   expect(requests).not.toContain('PUT');
 });
 
+test('scrolling to the last meeting reveals the bottom page padding in one gesture', async ({
+  page,
+  integrationsURL,
+}) => {
+  await page.setViewportSize({ width: 900, height: 600 });
+  const extraRows = Array.from({ length: 30 }, (_, i) => ({
+    id: `50000000-0000-4000-b000-${String(i + 1).padStart(12, '0')}`,
+    title: `Session ${i + 1}`,
+  }));
+  const { meetings } = await setup(page, integrationsURL, { fixtureSources: [{ ...sources[0], extraRows }] });
+  const table = meetings.getByTestId('meeting-aggregate-table');
+  const notes = meetings.getByTestId('meetings-recent-notes');
+  const last = table.getByRole('button', { name: 'Session 30', exact: true });
+
+  await expect(last).toBeAttached();
+  expect(await table.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  const bottomGap = () => notes.evaluate((el) => window.innerHeight - el.getBoundingClientRect().bottom);
+
+  expect(await bottomGap()).toBeLessThan(0);
+  await table.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect.poll(bottomGap).toBeCloseTo(20, 0);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await last.click();
+  await expect(page.getByTestId('row-title-input')).toHaveText('Session 30');
+});
+
 test('a large source uses the query worker to sort and search beyond the first page', async ({
   page,
   integrationsURL,
@@ -708,8 +815,12 @@ test('a large source uses the query worker to sort and search beyond the first p
   await expect(table.getByText('Session 0501')).toHaveCount(0);
   expect(workers.length).toBeGreaterThan(0);
 
-  await meetings.getByRole('button', { name: 'Show 402 more' }).click();
+  const pageOffset = () => table.evaluate((element) => element.closest('.appflowy-scroll-container')?.scrollTop);
+  const beforePrefetch = await pageOffset();
+
+  await table.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(rows).toHaveCount(200);
+  expect(await pageOffset()).toBe(beforePrefetch);
   const handle = table.getByTestId('meetings-resize-title');
   const width = Number(await handle.getAttribute('aria-valuenow'));
   const beforeResize = workers.length;

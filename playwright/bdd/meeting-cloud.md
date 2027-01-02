@@ -6,12 +6,38 @@ The opt-in suites use the full Web app and authenticated Playwright requests. Ea
 | --- | --- |
 | [@meeting-cloud](features/editor/meeting-cloud.feature) | Recording and reminder races, microphone detection, competing Web sessions, renewal, expiry, release, cancellation and repeated publication |
 | [@meeting-browser](features/editor/meeting-cloud-browser.feature) | Desktop priority, Web recording and renewal, opening an existing page and handling stale server information |
-| [@meeting-filing](features/editor/meeting-cloud-filing.feature) | Saved preferences, stale edits and the persisted calendar row and document |
+| [@meeting-filing](features/editor/meeting-cloud-filing.feature) | Saved preferences, stale edits, calendar notes, workspace defaults, required filing and database access |
 | [@meeting-template](features/editor/meeting-cloud-template.feature) | Distinct meeting IDs and intact block references when two rows use the same blank Desktop preset |
+| [@meeting-move](features/editor/meeting-cloud-move.feature) | Move a note from **Filed in**, preserve its row, document and meeting block across reloads, and clear a two-way project link |
 | `@meeting-gateway` | Valid, foreign, released and omitted session IDs plus a one-second usage update |
 | [@meeting-legacy](features/editor/meeting-cloud-legacy.feature) | Older Web server-info without coordination and an unavailable meeting settings endpoint |
 
+## Workspace meeting filing
+
+The filing scenarios use the local services below. The policy tests create a workspace owner and a
+second member. They check the saved rows after a personal override, a return to the workspace
+default, reassignment and enforcement. A private required database must block creation without
+saving a note elsewhere.
+
+For hosted Cloud and CI, set `APPFLOWY_TEST_POSTGRES_CONTAINER` to the disposable stack's
+PostgreSQL container. Set `APPFLOWY_TEST_POSTGRES_DATABASE` if its test database differs
+from the container default. The subscription fixture provisions a second seat in each new
+test workspace. It needs Docker access to that container.
+
+```sh
+RUN_MEETING_CLOUD=1 pnpm test:e2e:bdd --project=chromium --workers=1 --grep @meeting-filing
+```
+
 ## Meeting Grid sync
+
+Run the move scenarios with the local Web and Cloud settings below. Each creates a fresh account.
+The first moves a note to a new database and back, checks both databases, and verifies that choosing
+the current database sends no move. The second links a note to a project using a two-way relation.
+It checks both directions in Cloud before the move, then verifies the warning and the removal of both links.
+
+```sh
+RUN_MEETING_CLOUD=1 pnpm test:e2e:bdd --project=chromium --workers=1 --grep @meeting-move
+```
 
 [The two-browser Grid test](../e2e/app/meeting-grid-realtime.spec.ts) signs in to the same test workspace from two isolated browser contexts. It checks the private Grid identity, row creation and title edits, side peek, and removal after Move to trash. It fails if a receiving client reloads, reopens the database, or calls the old history endpoints.
 
@@ -29,6 +55,30 @@ title must stay out of the response. Clearing the search restores the other visi
 ```sh
 RUN_MEETING_CLOUD=1 pnpm exec playwright test playwright/e2e/app/meeting-grid-search.spec.ts --project=chromium
 ```
+
+## Paging the four linked databases
+
+The [Meeting Notes paging scenario](features/editor/meeting-note-paging.feature) uses the existing
+Nathan account from Cloud’s `af_server_20261231.zip` fixture. Start Web against that restored local
+stack with the aggregate rows API available. Use a clean copy of the fixture because the check
+compares the IDs, titles and creation times of all 128 notes. Run from the Web checkout with
+`BASE_URL` set to the local Web origin.
+
+```sh
+pnpm test:e2e:bdd --project=chromium --workers=1 --grep @meeting-note-paging --trace=off
+```
+
+The test opens Meetings, checks the first 100 displayed notes, scrolls the grid and checks the
+remaining 28. It verifies the cursor, checks each rendered row against the response and detects
+full source database downloads. The checksum in the steps comes from the original four
+source lists, ordered by creation time descending. It hashes a JSON array
+of `[database_id, view_id, row_id, title, created_at]` tuples with creation time in Unix seconds.
+If the fixture changes intentionally, recompute the checksum from the source records.
+A local workspace can have extra rows from unrelated sources. The test checks those rows
+against the UI as well, while CI requires exactly 128 rows in total.
+
+Web CI runs this scenario in `mention-search-bdd` once the pinned Cloud contract includes the
+rows route. A declared route with missing fixture data fails the test.
 
 ## Prepare disposable services
 

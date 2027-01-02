@@ -1,8 +1,10 @@
 import { memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import { loadDatabaseMount } from '@/application/database-mount';
 import { hasRowConditionData } from '@/application/database-yjs/condition-value-cache';
 import {
   type DatabaseContextState,
+  type NavigateToRowOptions,
   useDatabase,
   useDatabaseContext,
   useRowPassState,
@@ -11,7 +13,7 @@ import { softDeleteRowsInDatabase } from '@/application/database-yjs/dispatch/ro
 import { runDatabaseAction } from '@/application/database-yjs/history';
 import { useBackgroundRowDocLoader } from '@/application/database-yjs/hooks/useBackgroundRowDocLoader';
 import { isDatabaseHistoryDocumentImmutable } from '@/application/database-yjs/immutable';
-import { loadMeetingMount } from '@/application/integrations/meeting-mount';
+import { usePublishRowOrders } from '@/application/database-yjs/row-orders-store';
 import {
   ensureRowDocumentView,
   rowDocumentIdFromRowId,
@@ -27,6 +29,7 @@ import {
   YjsEditorKey,
   YSharedRoot,
 } from '@/application/types';
+import { isDatabaseContainer } from '@/application/view-utils';
 import {
   useAppOperations,
   useEventEmitterOptional,
@@ -55,13 +58,16 @@ import {
   type MeetingSource,
   visibleRows,
 } from './meeting-source-rows';
+import { MeetingSourceContext } from './MeetingDatabaseLocation';
 
 export interface SourceSnapshot extends Pick<MeetingSource, 'name' | 'display'> {
   rows: MeetingRecord[];
+  targetRowId?: string;
   loading: boolean;
   failed: boolean;
+  lockPending?: boolean;
   downloadFailed?: boolean;
-  peek?: (row: MeetingRecord) => Promise<void>;
+  peek?: (row: MeetingRecord, options?: NavigateToRowOptions) => Promise<void>;
   trash?: (row: MeetingRecord) => Promise<void>;
 }
 
@@ -70,6 +76,9 @@ interface Props extends MeetingSource {
   workspaceId: string;
   locked?: boolean;
   included: boolean;
+  onDemand: boolean;
+  pageRowIds?: string[];
+  targetRowId?: string;
   publish: (id: string, snapshot?: SourceSnapshot) => void;
   retain: (source: Pick<Props, 'workspaceId' | 'databaseId' | 'viewId'>) => () => void;
 }
@@ -79,7 +88,7 @@ const noop = () => undefined;
 type Capabilities = { canWrite: boolean; canComment: boolean; canShare: boolean };
 type PermissionCheck = 'pending' | 'retrying' | undefined;
 
-export function SourceFailure({ id, publish, pending = false }: Props & { pending?: boolean }) {
+export function SourceFailure({ id, publish, pending = false }: Pick<Props, 'id' | 'publish'> & { pending?: boolean }) {
   useLayoutEffect(() => {
     publish(id, { name: '', rows: [], loading: pending, failed: !pending });
     return () => publish(id);
@@ -156,7 +165,7 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
   const snapshot = useWidgetViewSnapshot(doc, viewId);
   const missing = useDelayedFlag(Boolean(doc) && !snapshot.exists, 5000);
   // undefined is pending or retrying. null is a confirmed missing or invalid mount.
-  const [mount, setMount] = useState<Awaited<ReturnType<typeof loadMeetingMount>> | null>();
+  const [mount, setMount] = useState<Awaited<ReturnType<typeof loadDatabaseMount>> | null>();
   const [walkFailed, setWalkFailed] = useState(false);
 
   useEffect(() => {
@@ -167,7 +176,7 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
 
     if (!loadViewMeta) return;
     return startMeetingRequest(
-      () => loadMeetingMount(workspaceId, viewId, loadViewMeta),
+      () => loadDatabaseMount(workspaceId, viewId, loadViewMeta),
       (result) => {
         const matches = result && [result.tab, result.display].every(
           (view) => !view.extra?.database_id || view.extra.database_id === databaseId
@@ -179,7 +188,9 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
     );
   }, [props.name, props.locked, databaseId, viewId, workspaceId, loadViewMeta]);
 
-  const display = mount?.display;
+  const mounted = mount?.display;
+  const container = isDatabaseContainer(mounted) ? mounted : undefined;
+  const display = container ?? props.display ?? mounted;
   const locked = props.locked ?? mount?.locked;
   const [wasEditable, setWasEditable] = useState(false);
   const lockPending = canWrite && locked === undefined;
@@ -193,7 +204,7 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
     if (!suspended) setWasEditable(!readOnly);
   }, [suspended, readOnly]);
 
-  const name = props.name || display?.name || snapshot.name;
+  const name = container?.name || props.name || mounted?.name || snapshot.name;
   const source = useMemo(() => ({ databaseId, viewId, name, display }), [databaseId, viewId, name, display]);
   const mismatched =
     doc &&
@@ -246,9 +257,13 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
         onLoadStateChange={(state) => {
           if (state === 'failed') setWalkFailed(true);
         }}
+        projectionOnDemand={props.onDemand}
         sourceProjection={
           <SourceProjection
             source={source}
+            onDemand={props.onDemand}
+            pageRowIds={props.pageRowIds}
+            targetRowId={props.targetRowId}
             id={props.id}
             publish={props.publish}
             walkFailed={walkFailed}
@@ -262,12 +277,14 @@ function GrantedSource(props: Props & Capabilities & { checking: PermissionCheck
 
   return (
     <ViewPermissionPendingContext.Provider value={!!checking || lockPending}>
-      <RowPeekHostContext.Provider value={host}>{grid}</RowPeekHostContext.Provider>
+      <MeetingSourceContext.Provider value={source}>
+        <RowPeekHostContext.Provider value={host}>{grid}</RowPeekHostContext.Provider>
+      </MeetingSourceContext.Provider>
     </ViewPermissionPendingContext.Provider>
   );
 }
 
-type RowProps = Pick<Props, 'id' | 'publish'> & { source: MeetingSource; walkFailed: boolean };
+type RowProps = Pick<Props, 'id' | 'publish' | 'onDemand' | 'pageRowIds' | 'targetRowId'> & { source: MeetingSource; walkFailed: boolean };
 
 // A recheck withdraws the rows and their actions, but the host is still
 // mounted. Keep its empty snapshot until the first authorized row batch
@@ -283,14 +300,35 @@ function SourceProjection({ hidden, retrying, ...props }: RowProps & { hidden: b
   return hidden ? null : <SourceRows {...props} />;
 }
 
-function SourceRows({ source, id, publish, walkFailed }: RowProps) {
+function SourceRows({ source, id, publish, walkFailed, onDemand, pageRowIds, targetRowId }: RowProps) {
   const { databaseId, viewId } = source;
   const db = useDatabase();
   const context = useDatabaseContext();
   const { databaseDoc, rowMap, navigateToRow, deletePage, loadViewMeta } = context;
   const recorder = useContext(MeetingRecorderContext);
+  const lockPending = useContext(ViewPermissionPendingContext);
   const { blobPrefetchComplete } = useRowPassState(context);
-  const { cachedRowDocs, unavailableRowIds } = useBackgroundRowDocLoader(true, 'meeting-aggregate', 'live');
+  const { cachedRowDocs, unavailableRowIds, navigation } = useBackgroundRowDocLoader(
+    true,
+    onDemand ? 'meeting-peek' : 'meeting-aggregate',
+    'live',
+    onDemand ? { rowId: targetRowId } : undefined
+  );
+
+  usePublishRowOrders(navigation?.orders, onDemand);
+  const projected = useMemo(() => {
+    if (!navigation) return;
+    const ids = new Set(pageRowIds);
+
+    if (targetRowId) ids.add(targetRowId);
+    const rows: { id: string }[] = [];
+
+    for (const id of ids) {
+      if (navigation.ids.has(id) && (id === targetRowId || rowMap?.[id])) rows.push({ id });
+    }
+
+    return rows;
+  }, [navigation, pageRowIds, targetRowId, rowMap]);
   const { users } = useMentionableUsersWithAutoFetch(true);
   const canTrash = Boolean(context.canWrite && !context.readOnly && deletePage && loadViewMeta);
   const read = useMemo(() => meetingRowReader(db, source, users, canTrash), [db, source, users, canTrash]);
@@ -357,13 +395,13 @@ function SourceRows({ source, id, publish, walkFailed }: RowProps) {
         return;
       }
 
-      const orders = visibleRows(db, viewId);
+      const orders = onDemand ? projected : visibleRows(db, viewId);
       const rows: MeetingRecord[] = [];
       const observed = new Set<YDoc>();
       // A failed bulk request falls back to loading rows individually. Report
       // missing or invalid live rows, and keep the bulk retry independent.
       let failed = !orders;
-      let waiting = !blobPrefetchComplete;
+      let waiting = !onDemand && !blobPrefetchComplete;
 
       for (const { id: rowId } of orders ?? []) {
         const live = rowMap?.[rowId];
@@ -375,6 +413,7 @@ function SourceRows({ source, id, publish, walkFailed }: RowProps) {
         const record = doc && row && read(doc, row);
 
         if (record) rows.push(record);
+        if (onDemand && rowId !== targetRowId) continue;
         if (!hasRowConditionData(live) && !unavailableRowIds.has(rowId)) waiting = true;
         else if (!record || !hasRowConditionData(live)) failed = true;
       }
@@ -398,13 +437,15 @@ function SourceRows({ source, id, publish, walkFailed }: RowProps) {
         name: source.name,
         display: source.display,
         rows,
+        targetRowId,
         failed,
+        lockPending: lockPending && !!loadViewMeta,
         downloadFailed: walkFailed,
-        loading: !settled.current,
-        async peek(row) {
+        loading: onDemand ? waiting : !settled.current,
+        async peek(row, options) {
           assertAvailable(row);
           if (!navigateToRow) throw new Error('Meeting peek unavailable');
-          return Promise.resolve(navigateToRow(row.rowId));
+          return Promise.resolve(navigateToRow(row.rowId, undefined, options));
         },
         async trash(row) {
           const documentId = rowDocumentIdFromRowId(row.rowId);
@@ -444,7 +485,7 @@ async function trashOriginalRow(
   check();
   if (!loadViewMeta || !deletePage) throw new Error('Cannot move the meeting to trash');
   const [mount, permission] = await Promise.all([
-    loadMeetingMount(workspaceId, viewId, loadViewMeta),
+    loadDatabaseMount(workspaceId, viewId, loadViewMeta),
     AccessService.getObjectPermission(workspaceId, databaseId, Types.Database),
   ]);
   const view = mount?.tab;

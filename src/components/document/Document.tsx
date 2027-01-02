@@ -174,6 +174,7 @@ export const Document = (props: DocumentProps) => {
           <Editor
             viewId={viewMeta.viewId}
             dockableOutline={!isTemplateThumb}
+            pageChatTitle={isTemplateThumb ? undefined : viewMeta.name ?? ''}
             readSummary={isTemplateThumb}
             jumpBlockId={blockId}
             onJumpedBlockId={onJumpedBlockId}

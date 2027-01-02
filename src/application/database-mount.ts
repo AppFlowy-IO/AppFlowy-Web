@@ -1,9 +1,9 @@
 import type { LoadViewMeta } from '@/application/types';
 import { isDatabaseContainer } from '@/application/view-utils';
 
-// Saved destinations can point directly at a tab. Its owning Grid can be
+// Saved destinations can point directly at a tab. Its owning database can be
 // locked independently, even when the tab isn't in the current outline.
-export async function loadMeetingMount(
+export async function loadDatabaseMount(
   workspaceId: string,
   viewId: string,
   loadViewMeta: LoadViewMeta,

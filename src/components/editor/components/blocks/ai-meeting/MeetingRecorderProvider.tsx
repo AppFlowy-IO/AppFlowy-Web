@@ -30,6 +30,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useAppLocale } from '@/i18n/useAppLocale';
 import { cn } from '@/lib/utils';
 import { downloadBlob } from '@/utils/download';
 
@@ -174,7 +175,7 @@ function RecordingBar({
   showBackups: boolean;
 }) {
   const { t } = useTranslation();
-  const { active, attached, backups, recoveryDocument, error } = useSyncExternalStore(
+  const { active, attached, backups, recoveryDocument, error, usageStop } = useSyncExternalStore(
     recorder.subscribe,
     recorder.getSnapshot
   );
@@ -186,7 +187,7 @@ function RecordingBar({
   const target = interruptedId ? error?.target : active ?? backup;
   const [openFailed, setOpenFailed] = useState(false);
 
-  if (!target || (active && attached)) return null;
+  if ((!target && !usageStop) || (active && attached)) return null;
   const open = async (note: MeetingTarget) => {
     setOpenFailed(false);
     try {
@@ -209,9 +210,17 @@ function RecordingBar({
       )}
       aria-label={t('document.aiMeeting.meetingSpace')}
     >
+      {!active && usageStop && (
+        <div className='flex items-center gap-2'>
+          <p role='alert' className='text-text-error'>{t(`document.aiMeeting.recordingErrors.${usageStop}`)}</p>
+          <Button variant='ghost' className={recordingButtonClass} onClick={() => recorder.dismissUsageStop()}>
+            {t('document.aiMeeting.dismiss')}
+          </Button>
+        </div>
+      )}
       {active ? (
         <FloatingRecordingControls active={active} recorder={recorder} onOpen={() => void open(active)} />
-      ) : (
+      ) : target && (
         <RecoveryActions
           key={backup?.id ?? interruptedId}
           recorder={recorder}
@@ -251,6 +260,7 @@ function RecoveryActions({
   onOpen: () => void;
 }) {
   const { t } = useTranslation();
+  const locale = useAppLocale();
   const more = useRef<HTMLButtonElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -282,7 +292,7 @@ function RecoveryActions({
           <strong>{t('document.aiMeeting.recovery.title')}</strong>
           {backup && (
             <time className='text-xs text-text-secondary' dateTime={new Date(backup.createdAt).toISOString()}>
-              {new Date(backup.createdAt).toLocaleString()}
+              {new Date(backup.createdAt).toLocaleString(locale)}
             </time>
           )}
         </div>

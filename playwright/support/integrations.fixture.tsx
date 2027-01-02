@@ -145,13 +145,13 @@ function MeetingsFixture() {
     <AppEventEmitterContext.Provider value={bus}>
       <MeetingsProvider>
         <RowPeekLayout leftOffset={256}>
-          <div className='flex min-h-screen flex-col bg-background-primary md:flex-row'>
+          <div className='flex h-screen flex-col bg-background-primary md:flex-row'>
             <aside className='w-64 shrink-0 bg-surface-container-layer-00 p-2 text-sm text-text-primary'>
               <Meetings />
               <Link to='/app/workspace/original'>Workspace page</Link>
               <button className='ml-3' onClick={() => navigate(-1)}>Back</button>
             </aside>
-            <main className='min-w-0 flex-1'>
+            <main className='appflowy-scroll-container min-h-0 min-w-0 flex-1 overflow-y-auto'>
               <Routes>
                 <Route path='/app/:workspaceId/meetings' element={<MeetingsPage />} />
                 <Route path='/app/:workspaceId/:viewId' element={<h1>Workspace content</h1>} />
@@ -199,7 +199,11 @@ function Fixture() {
         loadView: async (id: string) => {
           const db = meetingGrid?.databases.get(id);
 
-          if (db) return db;
+          if (db) {
+            await (window as Window & { waitForMeetingView?: () => Promise<void> }).waitForMeetingView?.();
+            return db;
+          }
+
           const doc = withTestingYDoc(id);
 
           slateContentInsertToYData(id, 0, [toSlate({ type: BlockType.AIMeetingBlock })], doc);

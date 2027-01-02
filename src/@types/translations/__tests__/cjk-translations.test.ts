@@ -155,6 +155,36 @@ describe.each(Object.entries(catalogs))('%s Web translations', (language, transl
     }
   });
 
+  it('translates meeting notes, filing settings and side peek controls without falling back to English', () => {
+    const check = (key: string, source: string | object) => {
+      if (typeof source === 'string') {
+        const value = app.getResource(language, 'translation', key);
+        const placeholders = (text: string) => (text.match(/{{\w+}}/g) ?? []).sort();
+
+        expect({ key, value }).toEqual({
+          key,
+          value: expect.stringMatching(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]/),
+        });
+        expect({ key, tokens: placeholders(value) }).toEqual({ key, tokens: placeholders(source) });
+      } else {
+        for (const [name, child] of Object.entries(source)) {
+          check(`${key}.${name}`, child);
+        }
+      }
+    };
+
+    check('meetings', en.meetings);
+    check('settings.meetingNotes', en.settings.meetingNotes);
+    check('document.aiMeeting', en.document.aiMeeting);
+    check('grid.rowPage.previousRow', en.grid.rowPage.previousRow);
+    check('grid.rowPage.nextRow', en.grid.rowPage.nextRow);
+    check('grid.rowPage.openAsSidePeekPanel', en.grid.rowPage.openAsSidePeekPanel);
+    check('grid.row.moveWarning', en.grid.row.moveWarning);
+
+    expect(app.t('settings.meetingNotes.confirm', { name: 'Product' })).toContain('Product');
+    expect(app.t('document.aiMeeting.speakerFallback', { id: '42' })).toContain('42');
+  });
+
   it.each([1, 3])('localizes the warnings for %i Board cards or calendar events', (count) => {
     const message = app.t('grid.row.deleteRowPrompt', { count });
 

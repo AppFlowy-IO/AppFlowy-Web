@@ -6,18 +6,7 @@ import { captureTokenSession } from '@/application/session/token';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { getErrorMessage, isUnsupportedRouteError } from '@/utils/errors';
 
-import { startMeetingRequest } from './meeting-request';
-
-function subscribeOnline(refresh: () => void) {
-  window.addEventListener('online', refresh);
-  window.addEventListener('offline', refresh);
-  return () => {
-    window.removeEventListener('online', refresh);
-    window.removeEventListener('offline', refresh);
-  };
-}
-
-const isOnline = () => navigator.onLine !== false;
+import { isOnline, startMeetingRequest, subscribeOnline } from './meeting-request';
 
 // The toolbar already debounces typing. Bind results to this exact login and
 // set of readable, selected links, even when an earlier request finishes late.

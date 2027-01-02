@@ -758,10 +758,18 @@ function destroyStore(store: LoaderStore) {
  * @param requestedActive - Whether this consumer needs complete row data
  * @param scope - Isolates independently activated consumers sharing a view
  * @param mode - Live consumers also connect seed-backed rows to realtime
+ * @param onDemand - Keep the visible order for navigation, loading only the requested row, if any
  * @returns Cached read-only row docs that are not already in the main row map,
  * and the visible rows still without row data after a retry
  */
-export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'conditions', mode: 'cached' | 'live' = 'cached') {
+export function useBackgroundRowDocLoader(
+  requestedActive: boolean,
+  scope = 'conditions',
+  mode: 'cached' | 'live' = 'cached',
+  onDemand?: { rowId?: string }
+) {
+  const targetRowId = onDemand?.rowId;
+  const trackOrder = !!onDemand && requestedActive;
   const rows = useRowMap();
   const view = useDatabaseView();
   const viewId = useDatabaseViewId();
@@ -782,7 +790,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   } = databaseContext;
   const isHistory = dataSource?.type === 'history';
   // Historical snapshots are complete and provide their own bounded synchronous accessor.
-  const active = requestedActive && !isHistory;
+  const active = requestedActive && !isHistory && (!trackOrder || !!targetRowId);
   // An inactive loader (an ungrouped grid's grouping loader) reads neither.
   const { blobPrefetchComplete, seedsReady } = useRowPassState(databaseContext, active);
   // Only an active loader follows the pages of a walk in flight.
@@ -794,7 +802,11 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   const readSeedsRevision = useCallback(() => (active ? getSeedsRevision?.() ?? 0 : 0), [active, getSeedsRevision]);
   const seedsRevision = useSyncExternalStore(subscribeSeedsProgress, readSeedsRevision, readSeedsRevision);
   const storeKey = `${dataSource?.id ?? databaseDoc.guid}:${viewId ?? 'unknown'}:${scope}:${mode}`;
-  const store = useMemo(() => getLoaderStore(storeKey), [storeKey]);
+  // Targeted live editors must not join a sibling's background queue or seed pass.
+  const store = useMemo(
+    () => getLoaderStore(targetRowId ? `${storeKey}:${targetRowId}` : storeKey),
+    [storeKey, targetRowId]
+  );
   const [rowOrderRevision, setRowOrderRevision] = useState(0);
   // Identifies this consumer's row map in the store for as long as the hook is mounted.
   const [consumer] = useState(() => Symbol('row-doc-consumer'));
@@ -849,8 +861,8 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   // Y.Array identity is stable when collaborative edits insert rows. Track a
   // primitive revision so the loading effects also process rows added after
   // the initial Board hydration pass. Inline tombstones change visibility too.
-  useEffect(() => {
-    if (!active || !view) return;
+  useLayoutEffect(() => {
+    if ((!active && !trackOrder) || !view) return;
 
     store.retryRowIds = undefined;
     const handleRowOrdersChange = () => {
@@ -868,7 +880,24 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
       unobserveView();
       if (observesInlineRowOrders) inlineRowOrders.unobserveDeep(handleRowOrdersChange);
     };
-  }, [active, database, inlineRowOrders, rowOrders, store, view]);
+  }, [active, trackOrder, database, inlineRowOrders, rowOrders, store, view]);
+
+  // Project the full order only when membership, placements or tombstones change.
+  // Switching the target and receiving row edits both reuse this index.
+  const navigation = useMemo(() => {
+    if (!trackOrder || !view) return;
+    // The arrays can be replaced or mutated in place by a Yjs transaction.
+    void rowOrders;
+    void inlineRowOrders;
+    void rowOrderRevision;
+    const orders = readVisibleRowOrders(database, view);
+
+    if (!orders) return;
+    const ids = new Set<string>();
+
+    for (const { id } of orders) ids.add(id);
+    return { orders, ids };
+  }, [trackOrder, database, view, rowOrders, inlineRowOrders, rowOrderRevision]);
 
   const scheduleFlush = useCallback(() => {
     if (store.flushHandle !== null) return;
@@ -968,7 +997,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
   // It also runs for each page a walk in flight delivers (`seedsRevision`),
   // so conditions can start on those rows before the terminal page.
   useEffect(() => {
-    if (!active || !(seedsReady || seedsRevision > 0) || !peekRowDocFromSeed || !rowOrders) return;
+    if (!active || targetRowId || !(seedsReady || seedsRevision > 0) || !peekRowDocFromSeed || !rowOrders) return;
 
     if (seedsReady) {
       // A live notification may have arrived while a replacement walk's
@@ -995,14 +1024,16 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
       peekRowDocFromSeed,
       rowMaps: store.rowMaps,
     });
-  }, [active, database, seedsReady, seedsRevision, peekRowDocFromSeed, store, rowOrders, inlineRowOrders, rowOrderRevision, view]);
+  }, [active, targetRowId, database, seedsReady, seedsRevision, peekRowDocFromSeed, store, rowOrders, inlineRowOrders, rowOrderRevision, view]);
 
   // After detached hydration, recover rows absent from the blob through the
   // main row loader, realtime, or a read-only IndexedDB document.
   useEffect(() => {
     if (!active || !blobPrefetchComplete) return;
 
-    const rowOrdersData = readVisibleRowOrders(database, view);
+    const rowOrdersData = targetRowId
+      ? navigation?.ids.has(targetRowId) && [{ id: targetRowId }]
+      : readVisibleRowOrders(database, view);
 
     if (!rowOrdersData) return;
 
@@ -1258,6 +1289,8 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
     isHistory,
     mode,
     active,
+    targetRowId,
+    navigation,
     blobPrefetchComplete,
     rows,
     database,
@@ -1273,6 +1306,7 @@ export function useBackgroundRowDocLoader(requestedActive: boolean, scope = 'con
 
   return {
     cachedRowDocs,
+    navigation,
     getCachedRowDocs,
     subscribeToCachedRowDocChanges,
     unavailableRowIds,

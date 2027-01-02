@@ -57,13 +57,24 @@ describe('web/server compatibility', () => {
     expect(evaluate('0.23.3', undefined, '0.22.13').type).toBe('compatible');
   });
 
-  it.each([undefined, '', 'manual-build', '0.17.0', '0.17.1', '0.23.1'])('does not deprecate for floor %s', (floor) => {
+  it('requires server 0.24.1 starting with web 0.25.0', () => {
+    expect(evaluate('0.23.2', undefined, '0.24.1').type).toBe('compatible');
+    expect(evaluate('0.24.0', undefined, '0.25.0')).toMatchObject({
+      type: 'server-too-old',
+      requiredServerVersion: '0.24.1',
+    });
+    expect(evaluate('0.24.1-rc.1', undefined, '0.25.0').type).toBe('server-too-old');
+    expect(evaluate('0.24.1', undefined, '0.25.0').type).toBe('compatible');
+    expect(evaluate('0.24.2', undefined, '0.25.0').type).toBe('compatible');
+  });
+
+  it.each([undefined, '', 'manual-build', '0.17.0', '0.17.1', '0.26.1'])('does not deprecate for floor %s', (floor) => {
     expect(evaluate('0.18.1', floor).type).toBe('compatible');
   });
 
   it('warns above the installed version, including at the clamp', () => {
     for (const floor of ['0.17.2', policy.max_enforceable_client_floor]) {
-      expect(evaluate('0.23.2', floor)).toMatchObject({
+      expect(evaluate('0.24.1', floor)).toMatchObject({
         type: 'client-too-old',
         requiredClientVersion: floor,
         remedyReachable: true,

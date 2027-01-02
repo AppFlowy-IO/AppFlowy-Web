@@ -5,6 +5,8 @@ import {
   resolveMeetingBackup,
 } from '@/application/integrations/meeting-recovery';
 import { MeetingRecordingError, MeetingTranscription } from '@/application/integrations/meeting-transcription';
+import { submitMeetingUsage } from '@/application/integrations/meeting-usage';
+import { reportMeetingDuration } from '@/application/services/js-services/http/meeting-api';
 import { deleteBlock } from '@/application/slate-yjs/utils/yjs';
 
 import { applyAudioTranscript, updateMeetingData } from '../ai-meeting.import';
@@ -16,6 +18,14 @@ import { meetingNote } from './meetingRecorderFixture';
 jest.unmock('lodash-es/isEqual');
 jest.mock('@/application/integrations/meeting-transcription');
 jest.mock('@/application/integrations/meeting-recovery');
+jest.mock('@/application/services/js-services/http/meeting-api', () => ({ reportMeetingDuration: jest.fn() }));
+let mockCurrent = true;
+
+jest.mock('@/application/session/token', () => ({
+  captureTokenSession: () => ({ userId: 'alice', generation: 1 }),
+  isTokenSessionCurrent: () => mockCurrent,
+}));
+jest.mock('@/utils/cloud-base-url', () => ({ getCloudBaseURL: () => 'cloud' }));
 
 function fixture() {
   const document = meetingNote();
@@ -46,6 +56,176 @@ beforeEach(() => {
   jest.mocked(listMeetingBackups).mockResolvedValue([]);
   jest.mocked(resolveMeetingBackup).mockImplementation(async (_user, backup, recover, apply) => {
     if (!apply(backup) && recover) throw new Error('The meeting has changed');
+  });
+});
+
+describe('usage left pending at Stop', () => {
+  beforeEach(() => {
+    mockCurrent = true;
+    jest.useFakeTimers();
+    jest.mocked(reportMeetingDuration).mockReset().mockResolvedValue({ remaining_duration: 90 });
+  });
+  afterEach(() => {
+    mockCurrent = true;
+    jest.useRealTimers();
+  });
+
+  async function stopped(failure: unknown = { httpStatus: 429 }) {
+    const f = fixture();
+    const callbacks = await f.start();
+
+    callbacks.onTranscript('Final sentence', 0);
+    callbacks.onState('stopping');
+    callbacks.onPendingDuration(17);
+    callbacks.onPendingDuration(17, failure);
+    callbacks.onState('idle');
+    return f;
+  }
+
+  it('settles the original recording without starting capture again', async () => {
+    const f = await stopped();
+
+    expect(f.read()?.pending_billing_duration).toBe(17);
+    expect(f.read()?.recording_state).toBe('recorded');
+    expect(f.recorder.getSnapshot().error).toBeUndefined();
+    expect(f.recorder.consumeSummary(f.target.viewId, f.target.blockId)).toBe(true);
+    expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(false);
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(reportMeetingDuration).toHaveBeenCalledWith('work', 17);
+    expect(f.read()?.pending_billing_duration).toBe(0);
+    expect(f.text()).toBe('Final sentence');
+    expect(MeetingTranscription).toHaveBeenCalledTimes(1);
+    expect(f.release).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { sourceDomain: 'transport', transportFailure: 'timeout' },
+    { httpStatus: 504 },
+    new Error('Connection lost'),
+  ])('keeps an ambiguous charge without replaying it on reconnect (%p)', async (failure) => {
+    const f = await stopped(failure);
+
+    window.dispatchEvent(new Event('online'));
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(reportMeetingDuration).not.toHaveBeenCalled();
+    expect(f.read()).toMatchObject({ pending_billing_duration: 17, web_pending_billing_uncertain: true });
+    expect(f.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('can settle usage on reconnect if the original request was never sent', async () => {
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+
+    try {
+      const failure = await submitMeetingUsage('work', 17).catch((error: unknown) => error);
+      const f = await stopped(failure);
+
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(reportMeetingDuration).not.toHaveBeenCalled();
+      online.mockReturnValue(true);
+      window.dispatchEvent(new Event('online'));
+      await jest.advanceTimersByTimeAsync(0);
+      expect(reportMeetingDuration).toHaveBeenCalledTimes(1);
+      expect(f.read()?.pending_billing_duration).toBe(0);
+      expect(f.read()?.web_pending_billing_uncertain).toBeUndefined();
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it('keeps recovery when the final audio and the usage report both fail', async () => {
+    const f = fixture();
+    const callbacks = await f.start();
+    const lost = new Error('Missing final turn');
+
+    callbacks.onTranscript('Earlier sentence', 0);
+    callbacks.onState('stopping');
+    callbacks.onError(lost);
+    callbacks.onPendingDuration(17, { httpStatus: 429 });
+    callbacks.onState('idle');
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(f.read()?.pending_billing_duration).toBe(0);
+    expect(f.recorder.getSnapshot().error?.failure).toBe(lost);
+    expect(f.recorder.consumeSummary(f.target.viewId, f.target.blockId)).toBe(false);
+    expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(true);
+  });
+
+  it('stops retrying when the reply to a retry is lost', async () => {
+    jest.mocked(reportMeetingDuration).mockRejectedValueOnce({ sourceDomain: 'transport', transportFailure: 'timeout' });
+    const f = await stopped();
+
+    await jest.advanceTimersByTimeAsync(60_000);
+    window.dispatchEvent(new Event('online'));
+    expect(reportMeetingDuration).toHaveBeenCalledTimes(1);
+    expect(f.read()?.web_pending_billing_uncertain).toBe(true);
+    expect(f.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not replay unconfirmed charges on a later recording without a transcript', async () => {
+    const f = fixture();
+    const callbacks = await f.start();
+
+    callbacks.onPendingDuration(17, new Error('Timeout'));
+    callbacks.onState('idle');
+    await f.recorder.start({ ...f.note, target: f.target, source: 'microphone', pendingDuration: 17, speakerLabels: true });
+    const next = jest.mocked(MeetingTranscription).mock.instances[1];
+
+    expect(next.start).toHaveBeenCalledWith('microphone', 0, undefined, true);
+  });
+
+  it('honors a rate limit even on reconnect and retries a transient failure', async () => {
+    jest.mocked(reportMeetingDuration).mockRejectedValueOnce({ httpStatus: 503 });
+    const f = await stopped({ httpStatus: 429, retryAfterSecs: 30 });
+
+    window.dispatchEvent(new Event('online'));
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(reportMeetingDuration).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(reportMeetingDuration).toHaveBeenCalledTimes(1);
+    expect(f.read()?.pending_billing_duration).toBe(17);
+    await jest.advanceTimersByTimeAsync(4000);
+    expect(reportMeetingDuration).toHaveBeenCalledTimes(2);
+    expect(f.read()?.pending_billing_duration).toBe(0);
+    expect(f.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a refused report intact without retaining the document or resending it', async () => {
+    const f = await stopped({ httpStatus: 403 });
+
+    window.dispatchEvent(new Event('online'));
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(reportMeetingDuration).not.toHaveBeenCalled();
+    expect(f.read()?.pending_billing_duration).toBe(17);
+    expect(f.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores concurrent reconnects and preserves a newer pending value during acknowledgement', async () => {
+    let acknowledge!: () => void;
+
+    jest.mocked(reportMeetingDuration).mockImplementationOnce(() =>
+      new Promise((resolve) => { acknowledge = () => resolve({ remaining_duration: 90 }); })
+    );
+    const f = await stopped();
+
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('online'));
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(reportMeetingDuration).toHaveBeenCalledTimes(1);
+    updateMeetingData(f.note.editor, f.target.blockId, { pending_billing_duration: 21 });
+    acknowledge();
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(f.read()?.pending_billing_duration).toBe(21);
+    expect(reportMeetingDuration).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['account', 'revoked', 'recording'])('does not retry after a change of %s', async (change) => {
+    const f = await stopped();
+
+    if (change === 'account') mockCurrent = false;
+    if (change === 'revoked') f.recorder.revoke({ viewId: f.target.viewId });
+    if (change === 'recording') updateMeetingData(f.note.editor, f.target.blockId, { web_recording_id: 'new' });
+    await jest.advanceTimersByTimeAsync(5000);
+    expect(reportMeetingDuration).not.toHaveBeenCalled();
+    expect(f.release).toHaveBeenCalledTimes(1);
   });
 });
 

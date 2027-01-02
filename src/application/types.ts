@@ -268,6 +268,7 @@ export interface AIMeetingBlockData extends BlockData {
   last_modified?: string | number;
   selected_tab_index?: number | string;
   pending_billing_duration?: number;
+  web_pending_billing_uncertain?: boolean;
   show_notes_directly?: boolean;
   auto_start_recording?: boolean;
   speaker_info_map?: string | Record<string, Record<string, unknown>>;

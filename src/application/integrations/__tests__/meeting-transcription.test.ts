@@ -72,6 +72,7 @@ describe('browser meeting transcription resource lifecycle', () => {
     onPartial: jest.fn(),
     onTranscript: jest.fn(),
     onError: jest.fn(),
+    onUsageStop: jest.fn(),
     onPendingDuration: jest.fn(),
   };
   let session: MeetingTranscription;
@@ -712,7 +713,7 @@ describe('browser meeting transcription resource lifecycle', () => {
     const original = FakeSocket.last;
 
     processorPort.onmessage?.({ data: new ArrayBuffer(9600) } as MessageEvent<ArrayBuffer>);
-    original.message({ type: 'Turn', turn_order: 0, transcript: 'One', end_of_turn: true, speaker_label: 'A' });
+    original.message({ type: 'Turn', turn_order: 0, transcript: 'One', end_of_turn: true, speaker_label: 'A', words: [{ end: 100 }] });
     session.pause();
     original.close();
     expect(microphone.audio.stop).not.toHaveBeenCalled();
@@ -730,6 +731,63 @@ describe('browser meeting transcription resource lifecycle', () => {
     await session.stop();
     expect(api.reportMeetingDuration).not.toHaveBeenCalled();
     expect(callbacks.onError).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('keeps audio lost before the next partial on a paused disconnect (resume=%s)', async (resume) => {
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'Earlier words', end_of_turn: true });
+    const data = new Int16Array(4800).fill(2000).buffer;
+
+    processorPort.onmessage?.({ data } as MessageEvent<ArrayBuffer>);
+    socket.bufferedAmount = resume ? 0 : data.byteLength;
+    session.pause();
+    socket.close();
+    if (resume) {
+      await session.resume();
+      FakeSocket.last.message({ type: 'Turn', turn_order: 0, transcript: 'Later words', end_of_turn: true });
+    }
+
+    await session.stop();
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'connectionFailed' }));
+  });
+
+  it('preserves newer speech when a delayed final has no word times and the paused socket closes', async () => {
+    session = new MeetingTranscription('workspace', { ...callbacks, onAudio: () => true });
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+    const frame = { data: new Int16Array(4800).fill(2000).buffer } as MessageEvent<ArrayBuffer>;
+
+    processorPort.onmessage?.(frame);
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'First', end_of_turn: false });
+    processorPort.onmessage?.(frame);
+    socket.bufferedAmount = 0;
+    session.pause();
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'First', end_of_turn: true });
+    socket.close();
+    await session.stop();
+
+    expect(callbacks.onTranscript).toHaveBeenCalledWith('First', 0);
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'connectionFailed' }));
+  });
+
+  it.each([false, true])('distinguishes silence from newer speech after a delayed final (speech=%s)', async (speech) => {
+    const onAudio = jest.fn().mockReturnValueOnce(true).mockReturnValueOnce(speech);
+
+    session = new MeetingTranscription('workspace', { ...callbacks, onAudio });
+    await session.start('microphone');
+    const socket = FakeSocket.last;
+    const frame = { data: new ArrayBuffer(9600) } as MessageEvent<ArrayBuffer>;
+
+    processorPort.onmessage?.(frame);
+    processorPort.onmessage?.(frame);
+    socket.message({ type: 'Turn', turn_order: 0, transcript: 'First', end_of_turn: true, words: [{ end: 100 }] });
+    session.pause();
+    socket.close();
+    await session.stop();
+    if (speech) expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'connectionFailed' }));
+    else expect(callbacks.onError).not.toHaveBeenCalled();
   });
 
   it.each([false, true])('retains recovery for a lost paused draft even after resume=%s', async (resume) => {
@@ -846,6 +904,62 @@ describe('browser meeting transcription resource lifecycle', () => {
     expect(getUserMedia).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['stop', 'pause', 'periodic'])('keeps a failed %s report separate from audio recovery', async (action) => {
+    const timeout = { sourceDomain: 'transport', transportFailure: 'timeout' };
+
+    api.reportMeetingDuration.mockRejectedValueOnce(timeout);
+    await session.start('microphone');
+    const seconds = action === 'periodic' ? 60 : 3;
+
+    await jest.advanceTimersByTimeAsync(seconds * 1000);
+    if (action === 'pause') session.pause();
+    await flush();
+    await session.stop();
+    expect(api.reportMeetingDuration).toHaveBeenCalledTimes(1);
+    expect(callbacks.onPendingDuration).toHaveBeenLastCalledWith(seconds, timeout);
+    expect(callbacks.onError).not.toHaveBeenCalled();
+    if (action === 'stop') expect(callbacks.onUsageStop).not.toHaveBeenCalled();
+    else expect(callbacks.onUsageStop).toHaveBeenCalledWith('usageReportFailed');
+    expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
+  });
+
+  it('announces one automatic stop when a periodic report shared with Pause returns 503', async () => {
+    let refuse!: (error: unknown) => void;
+
+    api.reportMeetingDuration.mockReturnValueOnce(new Promise((_, reject) => { refuse = reject; }));
+    await session.start('microphone');
+    await jest.advanceTimersByTimeAsync(60_000);
+    session.pause();
+    refuse({ httpStatus: 503 });
+    await flush();
+    expect(microphone.audio.stop).toHaveBeenCalled();
+    expect(callbacks.onUsageStop).toHaveBeenCalledTimes(1);
+    expect(callbacks.onUsageStop).toHaveBeenCalledWith('usageReportFailed');
+    expect(callbacks.onError).not.toHaveBeenCalled();
+    expect(api.reportMeetingDuration).toHaveBeenCalledTimes(1);
+    expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
+  });
+
+  it('includes the last seconds when a periodic report fails during Stop', async () => {
+    let refuse!: (error: Error) => void;
+    const offline = new Error('Offline');
+
+    api.reportMeetingDuration.mockReturnValueOnce(new Promise((_, reject) => { refuse = reject; }));
+    await session.start('microphone');
+    await jest.advanceTimersByTimeAsync(63_000);
+    expect(api.reportMeetingDuration).toHaveBeenCalledWith('workspace', 60);
+    const stopping = session.stop();
+
+    await jest.advanceTimersByTimeAsync(0);
+    refuse(offline);
+    await stopping;
+    expect(callbacks.onPendingDuration).toHaveBeenLastCalledWith(63, offline);
+    expect(callbacks.onUsageStop).not.toHaveBeenCalled();
+    expect(callbacks.onError).not.toHaveBeenCalled();
+    expect(callbacks.onState).toHaveBeenLastCalledWith('idle');
+    expect(api.reportMeetingDuration).toHaveBeenCalledTimes(1);
+  });
+
   it('reports outstanding usage before starting and stops when the quota runs out', async () => {
     api.reportMeetingDuration
       .mockResolvedValueOnce({ remaining_duration: 60 })
@@ -855,7 +969,9 @@ describe('browser meeting transcription resource lifecycle', () => {
     await jest.advanceTimersByTimeAsync(60_000);
     await flush();
     expect(microphone.audio.stop).toHaveBeenCalled();
-    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'quotaExceeded' }));
+    expect(callbacks.onError).toHaveBeenCalledWith(expect.objectContaining({ code: 'quotaExceeded' }), true);
+    expect(callbacks.onUsageStop).toHaveBeenCalledWith('quotaStopped');
+    expect(api.reportMeetingDuration).toHaveBeenCalledTimes(2);
     expect(api.reportMeetingDuration).toHaveBeenLastCalledWith('workspace', 60);
   });
 });

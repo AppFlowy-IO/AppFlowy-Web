@@ -33,7 +33,7 @@ jest.mock('@/application/integrations/meeting-recovery');
 jest.mock('@/utils/cloud-base-url', () => ({ getCloudBaseURL: () => 'url' }));
 jest.mock('@/utils/download', () => ({}));
 jest.mock('@/application/services/domains', () => ({ AuthService: {}, AccessService: { getObjectPermission: jest.fn() } }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'ja-JP' } }) }));
 
 const server = (enable_meeting: boolean, ai_enabled = true) =>
   updateServerInfo('url', { status: 'available', info: { enable_page_history: true, enable_meeting, ai_enabled } });
@@ -267,7 +267,7 @@ it('emphasizes recovery and requires a destructive confirmation before discardin
   const more = await screen.findByRole('button', { name: 'button.more' });
 
   expect(screen.getByText('document.aiMeeting.recovery.title')).toBeTruthy();
-  expect(screen.getByText(new Date(backup.createdAt).toLocaleString())).toBeTruthy();
+  expect(screen.getByText(new Date(backup.createdAt).toLocaleString('ja-JP'))).toBeTruthy();
   expect(screen.getByRole('button', { name: 'document.aiMeeting.openMeeting' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'document.aiMeeting.recovery.restore' })).toBeNull();
   expect(screen.queryByText(discard)).toBeNull();
@@ -359,6 +359,25 @@ it('survives a pending permission probe on return but stops on a confirmed read-
   expect(session.stop).not.toHaveBeenCalled();
   showNote('readOnly');
   expect(session.stop).toHaveBeenCalledTimes(1);
+});
+
+it('keeps an automatic usage stop visible after a confirmed transcript finishes without recovery', async () => {
+  const { callbacks, read, recorder } = await recording();
+
+  await act(async () => {
+    callbacks.onTranscript('First sentence', 0);
+    callbacks.onUsageStop('usageReportFailed');
+    callbacks.onState('stopping');
+    callbacks.onPendingDuration(60, { sourceDomain: 'transport', transportFailure: 'timeout' });
+    callbacks.onState('idle');
+  });
+  expect(read()?.recording_state).toBe('recorded');
+  expect(read()?.pending_billing_duration).toBe(60);
+  expect(recorder.getSnapshot().error).toBeUndefined();
+  expect(MeetingCheckpoint.prototype.close).toHaveBeenCalledWith(false);
+  expect(screen.getByRole('alert').textContent).toBe('document.aiMeeting.recordingErrors.usageReportFailed');
+  fireEvent.click(screen.getByRole('button', { name: 'document.aiMeeting.dismiss' }));
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('keeps the cause of an interrupted recording visible without a mounted note or backup', async () => {

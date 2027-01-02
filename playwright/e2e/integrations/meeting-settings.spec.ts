@@ -342,6 +342,42 @@ test('owners confirm assignments and requirements before resetting personal revi
     ]);
 });
 
+test('relaxing the requirement keeps the workspace default and restores existing rules until removed', async ({
+  page,
+  integrationsURL,
+}) => {
+  const target = { mode: 'database', database_id: database.databaseId, view_id: database.id, required_for_all: true };
+  const { policies, requests, filing, destination } = await openSettings(
+    page,
+    integrationsURL,
+    preferences,
+    { meeting_database: target },
+    true
+  );
+  const required = page.getByRole('switch', { name: 'Require this database for all members' });
+  const rule = page.getByRole('listitem').filter({ hasText: title });
+  const inherited = page.getByText('Set by workspace admin');
+
+  await expect(required).toBeChecked();
+  await required.click();
+  await expect(required).not.toBeChecked();
+  expect(policies).toEqual([{ meeting_database: { ...target, required_for_all: false } }]);
+  await filing.click();
+  await expect(inherited).toBeVisible();
+  await expect(destination).toContainText(database.name);
+  await expect(rule).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Workspace' }).click();
+  await page.getByRole('button', { name: 'Remove workspace default' }).click();
+  await expect(required).toHaveCount(0);
+  expect(policies[1]).toEqual({ meeting_database: { mode: 'disabled' } });
+  await filing.click();
+  await expect(inherited).toHaveCount(0);
+  await expect(destination).not.toContainText(database.name);
+  await expect(rule).toBeVisible();
+  expect(requests).toHaveLength(0);
+});
+
 test('an existing page stays visible until cleared to inherit the admin database', async ({ page, integrationsURL }) => {
   const initial = { ...preferences, defaultDestination: { kind: 'page', id: 'old-page', name: 'Design archive' } };
   const { filing, destination, save, requests } = await openSettings(page, integrationsURL, initial, {

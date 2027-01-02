@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useNavigateToRow, useRowOrdersSelector } from '@/application/database-yjs';
@@ -11,10 +11,17 @@ import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from '@/comp
 import { getModifier } from '@/utils/hotkeys';
 
 import { hasRowPeekOverlay } from './RowPeekNavigation';
+import { type RowPeekActions, RowPeekOrderContext } from './RowPeekOrder';
 
 const RowPeekCardOrders = lazy(() => import('./RowPeekCardOrders'));
 
 export function RowPeekRowNavigation({ rowId }: { rowId: string }) {
+  const actions = useContext(RowPeekOrderContext)?.actions(rowId);
+
+  return actions ? <NavigationButtons {...actions} /> : <DatabaseNavigation rowId={rowId} />;
+}
+
+function DatabaseNavigation({ rowId }: { rowId: string }) {
   const snapshot = usePublishedRowOrders();
   const [mounted, setMounted] = useState(false);
 
@@ -45,15 +52,25 @@ function IndependentRowNavigation({ rowId }: { rowId: string }) {
 }
 
 function RowNavigation({ rowId, rows }: { rowId: string; rows: Row[] | undefined }) {
-  const toolbar = useRef<HTMLDivElement>(null);
-  const { t } = useTranslation();
   const navigate = useNavigateToRow();
   const index = rows?.findIndex((row) => row.id === rowId) ?? -1;
   const previous = index > 0 ? rows?.[index - 1]?.id : undefined;
   const next = index >= 0 ? rows?.[index + 1]?.id : undefined;
 
+  if (!navigate) return null;
+  return (
+    <NavigationButtons
+      previous={previous ? () => navigate(previous) : undefined}
+      next={next ? () => navigate(next) : undefined}
+    />
+  );
+}
+
+function NavigationButtons({ previous, next }: RowPeekActions) {
+  const toolbar = useRef<HTMLDivElement>(null);
+  const { t } = useTranslation();
+
   useEffect(() => {
-    if (!navigate) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || !(event.metaKey || event.ctrlKey) || !event.shiftKey) return;
       const key = event.key.toLowerCase();
@@ -63,23 +80,21 @@ function RowNavigation({ rowId, rows }: { rowId: string; rows: Row[] | undefined
       if (!target || hasRowPeekOverlay(toolbar.current)) return;
       event.preventDefault();
       event.stopPropagation();
-      navigate(target);
+      target();
     };
 
     // Text editors stop bubbling keys to keep the grid's shortcuts out.
     // These explicit row-navigation shortcuts still commit the focused editor.
     document.addEventListener('keydown', onKeyDown, true);
     return () => document.removeEventListener('keydown', onKeyDown, true);
-  }, [navigate, next, previous]);
-
-  if (!navigate) return null;
+  }, [next, previous]);
 
   return (
     <div ref={toolbar} className='flex items-center gap-1'>
       {[
-        { id: previous, label: t('grid.rowPage.previousRow'), Icon: UpIcon, testId: 'row-peek-previous', key: 'P' },
-        { id: next, label: t('grid.rowPage.nextRow'), Icon: DownIcon, testId: 'row-peek-next', key: 'N' },
-      ].map(({ id, label, Icon, testId, key }) => (
+        { onClick: previous, label: t('grid.rowPage.previousRow'), Icon: UpIcon, testId: 'row-peek-previous', key: 'P' },
+        { onClick: next, label: t('grid.rowPage.nextRow'), Icon: DownIcon, testId: 'row-peek-next', key: 'N' },
+      ].map(({ onClick, label, Icon, testId, key }) => (
         <Tooltip key={testId}>
           <TooltipTrigger asChild>
             <Button
@@ -89,8 +104,8 @@ function RowNavigation({ rowId, rows }: { rowId: string; rows: Row[] | undefined
               aria-label={label}
               aria-keyshortcuts={`Control+Shift+${key} Meta+Shift+${key}`}
               data-testid={testId}
-              disabled={!id}
-              onClick={() => id && navigate(id)}
+              disabled={!onClick}
+              onClick={onClick}
             >
               <Icon className='h-5 w-5' />
             </Button>

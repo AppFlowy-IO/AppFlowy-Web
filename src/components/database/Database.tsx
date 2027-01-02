@@ -1,7 +1,4 @@
-import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import EventEmitter from 'events';
-import type { CreateDatabaseViewPayload, CreateDatabaseViewResponse } from '@/application/types';
-
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -48,11 +45,14 @@ import {
   type RowOrdersLoadReporter,
   RowOrdersLoadReporterContext,
 } from '@/application/database-yjs/selector';
+import { templatePreview } from '@/application/database-yjs/template/draft-database';
 import { getOverlayTarget, observeOverlayConditions } from '@/application/database-yjs/view-conditions-overlay';
 import { getCachedRowDoc, openRowDoc } from '@/application/services/js-services/cache';
 import {
   AppendBreadcrumb,
   BindViewSync,
+  type CreateDatabaseViewPayload,
+  type CreateDatabaseViewResponse,
   DuplicatePageOperationOptions,
   CreatePagePayload,
   CreatePageResponse,
@@ -83,6 +83,7 @@ import { DatabaseRow } from '@/components/database/DatabaseRow';
 import DatabaseRowModal from '@/components/database/DatabaseRowModal';
 import DatabaseViews, { type EmbeddedGrid } from '@/components/database/DatabaseViews';
 import { shouldUseFixedDatabaseViewport } from '@/components/database/layout';
+import { RowPeekOrderContext } from '@/components/database/row-peek/RowPeekOrder';
 import { EmbeddedDatabasePermissionsResolver } from '@/components/editor/components/blocks/database/hooks/useEmbeddedDatabasePermissions';
 import { subscribeCollabDocReset } from '@/components/ws/sync/subscribeCollabDocReset';
 import { cn } from '@/lib/utils';
@@ -415,6 +416,8 @@ function adoptParkedRowSync(rowKey: string): RowSyncRegistration | undefined {
 export interface Database2Props {
   /** Read all underlying rows with normal sync and peek, without mounting this view's Grid or applying its conditions. */
   sourceProjection?: React.ReactElement;
+  /** The projection opens individual rows through ensureRow and needs no database-wide seed walk. */
+  projectionOnDemand?: boolean;
   /** A single Grid with host-supplied chrome, backed by the normal database lifecycle. */
   embeddedGrid?: EmbeddedGrid;
   workspaceId: string;
@@ -925,7 +928,7 @@ function Database(props: Database2Props) {
   const [searchActive, setSearchActive] = useState(false);
 
   const getActiveViewRowDataNeed = useCallback((): RowDataNeed => {
-    if (projecting) return 'full';
+    if (projecting) return props.projectionOnDemand ? 'none' : 'full';
     const sharedRoot = doc.getMap(YjsEditorKey.data_section);
     const database = sharedRoot?.get(YjsEditorKey.database) as YDatabase | undefined;
     const view = database?.get(YjsDatabaseKey.views)?.get(activeViewId);
@@ -956,7 +959,7 @@ function Database(props: Database2Props) {
       (conditionsView?.get(YjsDatabaseKey.sorts)?.length ?? 0) > 0
       ? 'full'
       : 'delta';
-  }, [doc, activeViewId, rowId, viewConditionsOverlay, extraFilters, searchActive, projecting]);
+  }, [doc, activeViewId, rowId, viewConditionsOverlay, extraFilters, searchActive, projecting, props.projectionOnDemand]);
 
   const activeViewRowDataNeed = useSyncExternalStore(
     useCallback(
@@ -2105,6 +2108,7 @@ function Database(props: Database2Props) {
     async (rowId: string, viewId?: string, permissions?: DatabaseRowPermissions, source?: DatabaseRowPeekSource, options?: NavigateToRowOptions) => {
       const peekSource = source ?? {
         rowOrdersSource: rowOrdersStore.get(doc, viewId || activeViewId),
+        peekOrder: options?.peekOrder,
         permissionSource: !viewId || viewId === activeViewId ? props.embeddedPermissionSource : undefined,
       };
 
@@ -2127,7 +2131,13 @@ function Database(props: Database2Props) {
       let transferred = false;
       const transferSource = () => {
         releasePeekSource.current?.();
-        releasePeekSource.current = releaseSource;
+        const releaseHost = options?.retainPeek?.();
+
+        releasePeekSource.current = () => {
+          releaseHost?.();
+          releaseSource?.();
+        };
+
         transferred = true;
       };
 
@@ -2554,15 +2564,17 @@ function Database(props: Database2Props) {
 
   const rowPeek = modalState.rowId && modalContextValue ? (
     <PeekContextProvider value={modalContextValue} source={modalState.source}>
-      <DatabaseRowModal
-        key={modalContextValue.databaseDoc.guid}
-        rowId={modalState.rowId}
-        open={Boolean(modalState.rowId)}
-        initialMode={modalState.mode === 'side_peek' ? 'side' : 'center'}
-        openPage={onOpenRowPage || (modalState.databaseDoc && navigateToView) ? handleOpenPeekAsPage : undefined}
-        onOpenChange={handleModalOpenChange}
-        onRegisterPrepare={registerRowPrepare}
-      />
+      <RowPeekOrderContext.Provider value={modalState.source?.peekOrder}>
+        <DatabaseRowModal
+          key={modalContextValue.databaseDoc.guid}
+          rowId={modalState.rowId}
+          open={Boolean(modalState.rowId)}
+          initialMode={modalState.mode === 'side_peek' ? 'side' : 'center'}
+          openPage={onOpenRowPage || (modalState.databaseDoc && navigateToView) ? handleOpenPeekAsPage : undefined}
+          onOpenChange={handleModalOpenChange}
+          onRegisterPrepare={registerRowPrepare}
+        />
+      </RowPeekOrderContext.Provider>
     </PeekContextProvider>
   ) : null;
 

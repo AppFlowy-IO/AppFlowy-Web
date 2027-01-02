@@ -1,10 +1,18 @@
-import { AccessLevel, SpacePermission } from '@/application/types';
+import { loadDatabaseMount } from '@/application/database-mount';
+import { ViewMetadataError } from '@/application/errors/view-metadata-error';
+import { AccessLevel, SpacePermission, type View } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
+import {
+  determineErrorType,
+  ErrorType,
+  isPermissionDeniedError,
+  isRecordNotFoundError,
+} from '@/application/utils/error-utils';
 import { throwIfAborted } from '@/application/utils/shared-request';
 import { AppOperationsContextType } from '@/components/app/contexts/AppOperationsContext';
 
+import { MeetingDestinationUnavailable, type NamedMeetingDestination } from './meeting-destination-trash';
 import { loadMeetingDestination, meetingFilingView, sameMeetingDestination } from './meeting-filing';
-import { loadMeetingMount } from './meeting-mount';
 import {
   type MeetingSource,
   calendarAttendees,
@@ -40,6 +48,49 @@ async function ownedPrivateSpace(
   )?.view_id;
 }
 
+async function loadFilingView(
+  operations: AppOperationsContextType,
+  workspaceId: string,
+  destination: NamedMeetingDestination,
+  signal: AbortSignal
+) {
+  let metadata: View | null | undefined;
+
+  try {
+    if (destination.kind === 'database') {
+      // Legacy destinations can name a container, so include its child tabs.
+      const mount = await loadDatabaseMount(workspaceId, destination.id, operations.loadViewMeta, true);
+
+      if (mount?.locked) throw new MeetingDestinationUnavailable(destination);
+      metadata = mount?.tab;
+    } else {
+      metadata = await operations.loadViewMeta(destination.id, undefined, { authoritative: true });
+    }
+  } catch (error) {
+    throwIfAborted(signal);
+    // A tab whose parent was trashed can return 403. Only a separate,
+    // matching Trash entry can establish that the user can restore it.
+    if (
+      error instanceof ViewMetadataError ||
+      isRecordNotFoundError(error) ||
+      determineErrorType(error).type === ErrorType.Gone ||
+      (destination.kind === 'database' && isPermissionDeniedError(error))
+    ) {
+      throw new MeetingDestinationUnavailable(destination, true);
+    }
+
+    throw error;
+  }
+
+  throwIfAborted(signal);
+  if (!metadata || metadata.deleted_at) throw new MeetingDestinationUnavailable(destination, true);
+  const view = await meetingFilingView(workspaceId, metadata, destination);
+
+  throwIfAborted(signal);
+  if (!view) throw new MeetingDestinationUnavailable(destination);
+  return view;
+}
+
 export async function fileCalendarMeeting(
   operations: AppOperationsContextType,
   event: MeetingSource,
@@ -48,9 +99,15 @@ export async function fileCalendarMeeting(
   spaceName: string,
   signal: AbortSignal,
   beforeCreate?: () => void,
-  refreshCoordination?: () => Promise<void>
+  refreshCoordination?: () => Promise<void>,
+  afterRestore?: NamedMeetingDestination
 ): Promise<{ viewId: string; documentId: string; rowId?: string }> {
-  const destination = await loadMeetingDestination(event, signal, true);
+  const destination = await loadMeetingDestination(event, signal, !afterRestore);
+
+  // A restore must never provision or file into a different destination.
+  if (afterRestore && !sameMeetingDestination(afterRestore, destination)) {
+    throw new MeetingDestinationUnavailable(afterRestore);
+  }
 
   if (destination.kind === 'privateSpace') {
     const privateSpaceId = await ownedPrivateSpace(operations, event.workspaceId, creatorUid);
@@ -69,25 +126,7 @@ export async function fileCalendarMeeting(
     return { viewId: created.view_id, documentId: created.view_id };
   }
 
-  let metadata;
-
-  if (destination.kind === 'database') {
-    // Legacy destinations can name a container, so include its child tabs.
-    const mount = await loadMeetingMount(event.workspaceId, destination.id, operations.loadViewMeta, true);
-
-    metadata = mount && !mount.locked ? mount.tab : null;
-  } else {
-    metadata = await operations.loadViewMeta(destination.id, undefined, { authoritative: true });
-  }
-
-  throwIfAborted(signal);
-  const view = await meetingFilingView(event.workspaceId, metadata, destination);
-
-  throwIfAborted(signal);
-  if (!view) {
-    throw new Error('Meeting destination is no longer available');
-  }
-
+  const view = await loadFilingView(operations, event.workspaceId, destination, signal);
   let createRow;
 
   if (destination.kind === 'database') {

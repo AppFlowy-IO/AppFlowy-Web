@@ -1,12 +1,14 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Node } from 'slate';
 
 import translations from '@/@types/translations/en.json';
-import { AIMeetingBlockData, BlockType } from '@/application/types';
+import type { YjsEditor } from '@/application/slate-yjs';
+import { AIMeetingBlockData, BlockType, UIVariant } from '@/application/types';
 import { AIMeetingNode } from '@/components/editor/editor.type';
 
 import { AIMeetingBlock } from '../AIMeetingBlock';
+import { EditorEva } from '../PageEva';
 import { AIMeetingImportState } from '../useAIMeetingImport';
 
 const mockT = (key: string, options?: Record<string, unknown>) => {
@@ -33,6 +35,11 @@ let mockRegeneratingSummary = false;
 let mockPreprocessingSpeakers = false;
 let mockSummaryError: string | undefined;
 let mockWorkspaceId = 'workspace';
+let mockVariant = UIVariant.App;
+let mockRowId: string | undefined;
+const mockMeetingChat = jest.fn();
+const mockRunSkill = jest.fn();
+const mockOpenChat = jest.fn();
 let mockImporter: AIMeetingImportState;
 let mockImportOptions: { onFinished: () => void };
 const mockGenerateSummary = jest.fn();
@@ -54,8 +61,15 @@ jest.mock('@/application/slate-yjs/command', () => ({
     setBlockData: (...args: unknown[]) => mockSetBlockData(...args),
   },
 }));
+jest.mock('@/components/main/app.hooks', () => ({
+  ...jest.requireActual('@/components/main/app.hooks'),
+  useAuthenticatedUserIdOptional: () => 'viewer',
+}));
 jest.mock('@/components/editor/EditorContext', () => ({
-  useEditorContext: () => ({ workspaceId: mockWorkspaceId, viewId: 'view' }),
+  useEditorLocalState: () => ({ selectedBlockIds: [] }),
+  useEditorContext: () => ({
+    workspaceId: mockWorkspaceId, viewId: 'view', variant: mockVariant, mentionContext: { row_id: mockRowId },
+  }),
 }));
 jest.mock('../useAIMeetingImport', () => ({
   useAIMeetingImport: (options: { onFinished: () => void }) => {
@@ -67,6 +81,17 @@ jest.mock('../useAIMeetingRegenerate', () => ({
   SUMMARY_LANGUAGE_OPTIONS: [],
   useAIMeetingRegenerate: () => ({ isAIEnabled: true, isRegeneratingSummary: mockRegeneratingSummary, isPreprocessingSpeakers: mockPreprocessingSpeakers, summaryError: mockSummaryError, dismissSummaryError: mockDismissSummaryError, handleRegenerateSummary: mockGenerateSummary, handleCancelSummary: mockCancelSummary, handleTranscriptReady: mockTranscriptReady, handleRegenerateMenuClose: mockCloseRegenerateMenu }),
 }));
+jest.mock('../AIMeetingChat', () => {
+  const { forwardRef, useImperativeHandle } = jest.requireActual<typeof import('react')>('react');
+
+  return {
+    AIMeetingChat: forwardRef(function MockChat(props, ref) {
+      mockMeetingChat(props);
+      useImperativeHandle(ref, () => ({ runSkill: mockRunSkill, open: mockOpenChat }));
+      return null;
+    }),
+  };
+});
 jest.mock('../AIMeetingRecording', () => ({ AIMeetingRecording: (props: unknown) => mockRecording(props) }));
 jest.mock('../useAIMeetingClipboard', () => ({ useAIMeetingClipboard: () => ({ handleCopy: jest.fn() }) }));
 jest.mock('../AIMeetingMoreMenu', () => ({ AIMeetingMoreMenu: () => null }));
@@ -101,6 +126,8 @@ beforeEach(() => {
   mockPreprocessingSpeakers = false;
   mockSummaryError = undefined;
   mockWorkspaceId = 'workspace';
+  mockRowId = undefined;
+  mockVariant = UIVariant.App;
   mockImporter = {
     workspaceId: 'workspace', reportError: jest.fn(), available: true, busy: false, stage: 'idle', progress: undefined, error: undefined, errorCode: undefined,
     message: '', usage: undefined, quotaExceeded: false, errorDismissed: false, showPromotion: false, dismissPromotion: jest.fn(),
@@ -109,6 +136,150 @@ beforeEach(() => {
   };
 });
 afterEach(cleanup);
+
+describe('Saved meeting chat entry', () => {
+  it.each([undefined, 'row'])('attaches the exact meeting and governing document or row (%s) for viewers', (rowId) => {
+    mockRowId = rowId;
+    mockReadOnly = true;
+    renderBlock(meeting({ title: 'Design review' }, ['', 'Private meeting notes', '']));
+    expect(mockMeetingChat).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceId: 'workspace', sourceId: rowId ?? 'view', meetingBlockId: 'meeting', title: 'Design review',
+    }));
+  });
+
+  it.each([undefined, 'row'])('opens Eva without running the suggested skill on a page or row (%s)', (rowId) => {
+    mockRowId = rowId;
+    renderBlock(meeting({ title: 'Design review' }, ['Saved summary', 'Private meeting notes', '']));
+    fireEvent.click(screen.getByRole('button', { name: `Eva · ${translations.document.aiMeeting.chat.ask}` }));
+    expect(mockOpenChat).toHaveBeenCalledTimes(1);
+    expect(mockRunSkill).not.toHaveBeenCalled();
+  });
+
+  it('routes a skill into this meeting’s private chat without a document write', () => {
+    const { tasks, tasksPrompt } = translations.document.aiMeeting.skills;
+
+    renderBlock(meeting({}, ['Saved summary', 'Saved notes', '']));
+    fireEvent.click(screen.getByRole('button', { name: tasks }));
+    expect(mockRunSkill).toHaveBeenCalledWith(tasksPrompt, 'tasks');
+    expect(mockGenerateSummary).not.toHaveBeenCalled();
+  });
+
+  it.each(['empty', 'recording', 'importing', 'disabled', 'template', 'published', 'offline'])(
+    'hides chat on a meeting that is %s',
+    (state) => {
+      mockImporter.busy = state === 'importing';
+      mockMeetingEnabled = state !== 'disabled';
+      mockIsTemplate = state === 'template';
+      if (state === 'published') mockVariant = UIVariant.Publish;
+      if (state === 'offline') mockWorkspaceId = '';
+      renderBlock(meeting(
+        state === 'recording' ? { recording_state: 'recording' } : {},
+        ['', state === 'empty' ? '' : 'Private meeting notes', '']
+      ));
+      expect(mockMeetingChat).not.toHaveBeenCalled();
+      expect(screen.queryByRole('group', { name: translations.document.aiMeeting.skills.title })).toBeNull();
+    }
+  );
+});
+
+describe('After meeting skills in the page corner', () => {
+  const { skills, chat } = translations.document.aiMeeting;
+  const editor = {} as YjsEditor;
+  const page = (node?: AIMeetingNode) => (
+    <MemoryRouter>
+      <EditorEva editor={editor} title='Planning'>
+        {node ? <AIMeetingBlock node={node}><div>Section contents</div></AIMeetingBlock> : <p>Planning notes</p>}
+      </EditorEva>
+    </MemoryRouter>
+  );
+
+  it('keeps ordinary pages free of recap suggestions even on Eva hover', () => {
+    render(page());
+    const eva = screen.getByRole('button', { name: `Eva · ${chat.pageLaunch}` });
+
+    fireEvent.pointerEnter(eva);
+    expect(screen.queryByRole('button', { name: skills.recap })).toBeNull();
+    expect(screen.queryByRole('group', { name: skills.title })).toBeNull();
+    expect(mockOpenChat).not.toHaveBeenCalled();
+    expect(mockRunSkill).not.toHaveBeenCalled();
+  });
+
+  it('offers a recap only while the saved meeting is in view and leaves Eva available', async () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'IntersectionObserver');
+    const observe = jest.fn();
+    const disconnect = jest.fn();
+    const observer = jest.fn((_notify: (entries: Partial<IntersectionObserverEntry>[]) => void) => ({ observe, disconnect }));
+    const expectRecap = (visible: boolean) => {
+      expect(screen.getByRole('button', { name: `Eva · ${chat.pageLaunch}` })).toBeTruthy();
+      expect(!!screen.queryByRole('button', { name: skills.recap })).toBe(visible);
+    };
+
+    Object.defineProperty(window, 'IntersectionObserver', { configurable: true, value: observer });
+    try {
+      const view = render(page(meeting({}, ['Saved summary', '', 'Transcript'])));
+      const block = view.container.querySelector('.ai-meeting-block')!;
+
+      expectRecap(false);
+      expect(observe).toHaveBeenCalledWith(block);
+      const [notify] = observer.mock.calls[0];
+      const setVisible = (visible: boolean) => act(() => notify([{
+        target: block, isIntersecting: visible, intersectionRatio: visible ? 1 : 0,
+      }]));
+
+      await setVisible(true);
+      expectRecap(true);
+      await setVisible(false);
+      expectRecap(false);
+      await setVisible(true);
+      expectRecap(true);
+      view.rerender(page());
+      expect(disconnect).toHaveBeenCalled();
+      expectRecap(false);
+      expect(mockOpenChat).not.toHaveBeenCalled();
+      expect(mockRunSkill).not.toHaveBeenCalled();
+    } finally {
+      if (original) Object.defineProperty(window, 'IntersectionObserver', original);
+      else Reflect.deleteProperty(window, 'IntersectionObserver');
+    }
+  });
+
+  it.each([
+    ['new', '', '', '', false],
+    ['notes only', '', 'Notes', '', false],
+    ['transcript only', '', '', 'Transcript', false],
+    ['blank summary', '  ', '', 'Transcript', false],
+    ['saved summary', 'Summary', 'Notes', 'Transcript', true],
+    ['summary with empty transcript', 'Summary', '', '', true],
+    ['recording', 'Previous summary', '', 'Transcript', false],
+    ['importing', 'Previous summary', '', 'Transcript', false],
+    ['generating', 'Previous summary', '', 'Transcript', false],
+  ] as const)('keeps Eva available and gates suggestions for %s', (state, summary, notes, transcript, ready) => {
+    mockImporter.busy = state === 'importing';
+    mockRegeneratingSummary = state === 'generating';
+    const data = state === 'recording' ? { recording_state: 'recording' as const } : {};
+
+    render(page(meeting(data, [summary, notes, transcript])));
+    expect(screen.getByRole('button', { name: `Eva · ${chat.pageLaunch}` })).toBeTruthy();
+    expect(!!screen.queryByRole('group', { name: skills.title })).toBe(ready);
+    expect(!!screen.queryByRole('button', { name: skills.recap })).toBe(ready);
+    expect(mockRunSkill).not.toHaveBeenCalled();
+    expect(mockOpenChat).not.toHaveBeenCalled();
+  });
+
+  it('adds and withdraws suggestions on the same row as its summary changes', () => {
+    mockRowId = 'row';
+    const transcript = meeting({}, ['', '', 'Transcript']);
+    const view = render(page(transcript));
+
+    expect(screen.queryByText(skills.recap)).toBeNull();
+    view.rerender(page(meeting({}, ['Saved summary', '', 'Transcript'])));
+    fireEvent.click(screen.getByRole('button', { name: skills.recap }));
+    expect(mockRunSkill).toHaveBeenCalledWith(skills.recapPrompt, 'recap');
+    view.rerender(page(transcript));
+    expect(screen.queryByText(skills.recap)).toBeNull();
+    expect(screen.getByRole('button', { name: `Eva · ${chat.pageLaunch}` })).toBeTruthy();
+  });
+});
 
 describe('Flutter transcript block integration', () => {
   it('shows the language support banner on the first insertion and remembers dismissal per workspace', () => {

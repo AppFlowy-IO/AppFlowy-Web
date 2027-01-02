@@ -7,7 +7,8 @@ export interface RowMenuAction {
   testId: string;
   label: string;
   icon: typeof UpIcon;
-  action: 'insertAbove' | 'insertBelow' | 'duplicate' | 'delete';
+  action: 'insertAbove' | 'insertBelow' | 'duplicate' | 'moveTo' | 'delete';
+  visible?: boolean;
   loading?: boolean;
   /** A returned promise keeps the menu open until it settles. */
   onSelect: () => void | Promise<void>;
@@ -26,7 +27,7 @@ export function GridRowMenuContent({
     <DropdownMenuContent side={'right'} onCloseAutoFocus={(e) => e.preventDefault()}>
       <DropdownMenuGroup>
         {actions
-          .filter((item) => menu !== 'deleteOnly' || item.action === 'delete')
+          .filter(({ visible, action }) => visible !== false && (menu !== 'deleteOnly' || action === 'delete'))
           .map((item) => (
             <DropdownMenuItem
               key={item.label}
