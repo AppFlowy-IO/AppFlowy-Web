@@ -171,3 +171,33 @@ test('the end of the selection stays visible while Shift and an arrow key are he
     expect(await code.evaluate((element) => element.scrollLeft)).toBeLessThan(scrolled);
   });
 });
+
+test('a failed rewrite leaves the original selection readable while the error is open', async ({ page }) => {
+  const original = 'Review the agenda';
+  const untouched = 'Check the schedule';
+
+  await page.route('**/api/ai/*/v2/complete/stream', (route) =>
+    route.fulfill({ status: 503, json: { code: 1000, message: 'AI provider is temporarily unavailable' } })
+  );
+  await lastLine(page).click();
+  await page.keyboard.type(untouched);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(original);
+  await expect.poll(() => documentLines(page)).toEqual([untouched, original]);
+
+  const paragraph = lastLine(page);
+
+  await holdShiftAnd(page, 'ArrowLeft', original.length);
+  await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe(original);
+  await page.getByTestId('toolbar-improve-writing-button').click();
+
+  const error = page.locator('#ai-assistant .writer-anchor');
+
+  await expect(error).toContainText('Unable to generate a response');
+  await expect(paragraph.locator('.line-through')).toHaveCount(0, { timeout: 2500 });
+  await expect(error).toBeVisible();
+  await expect.poll(() => documentLines(page)).toEqual([untouched, original]);
+  await page.keyboard.press('Escape');
+  await expect(error).toHaveCount(0);
+  await expect.poll(() => documentLines(page)).toEqual([untouched, original]);
+});
