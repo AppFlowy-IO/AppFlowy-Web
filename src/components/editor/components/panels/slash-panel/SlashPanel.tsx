@@ -2076,10 +2076,13 @@ export function SlashPanel({
       switch (key) {
         case 'Enter':
         case 'NumpadEnter': {
+          if (orderedOptions.length === 0) {
+            closePanel();
+            return;
+          }
+
           e.stopPropagation();
           e.preventDefault();
-          if (orderedOptions.length === 0) return;
-
           const item = orderedOptions.find((option) => option.key === selectedOptionRef.current) ?? orderedOptions[0];
 
           void executeOption(item);
@@ -2117,7 +2120,7 @@ export function SlashPanel({
     return () => {
       slateDom.removeEventListener('keydown', handleKeyDown);
     };
-  }, [editor, open, orderedOptions, executeOption]);
+  }, [editor, open, orderedOptions, executeOption, closePanel]);
 
   useEffect(() => {
     if (!linkedPicker) return;

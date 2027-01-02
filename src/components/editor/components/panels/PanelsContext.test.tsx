@@ -37,3 +37,41 @@ it('keeps filtered results through dismissal and clears the query when reopening
   act(open);
   expect(screen.getByRole('status').textContent).toBe('');
 });
+
+it.each([
+  ['Read [docs](https:', '/'],
+  ['http:/', '/'],
+  ['https://example.com', '/'],
+  ['https://example.com/key=', '+'],
+  ['https://example.com/', '@'],
+])('treats a trigger in a typed URL as text (%s%s)', async (prefix, trigger) => {
+  const editor = withReact(createEditor());
+  let panel!: PanelContextType;
+
+  render(
+    <Slate editor={editor} initialValue={[{ children: [{ text: prefix }] }]}>
+      <PanelProvider editor={editor}>
+        <Editable />
+        <PanelContext.Consumer>
+          {(value) => {
+            panel = value!;
+            return null;
+          }}
+        </PanelContext.Consumer>
+      </PanelProvider>
+    </Slate>
+  );
+
+  await act(async () => {
+    Transforms.select(editor, Editor.end(editor, [0]));
+    editor.insertText(trigger);
+  });
+  expect(panel.activePanel).toBeUndefined();
+  expect(editor.string([0])).toBe(prefix + trigger);
+
+  await act(async () => {
+    editor.insertText(' ');
+    editor.insertText('/');
+  });
+  expect(panel.activePanel).toBe(PanelType.Slash);
+});

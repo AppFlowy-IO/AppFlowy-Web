@@ -195,12 +195,17 @@ export const PanelProvider = ({
 
       if (!selection || isCodeSelection(editor)) return;
       if (!isTriggerEnabled(panelType)) return;
-      // A plus sign or slash inside a pending $...$ equation is TeX input.
-      // Opening a mention panel here steals focus before the closing dollar.
-      if (inlineEquations && Editor.hasPath(editor, selection.anchor.path)) {
+      // Trigger characters in typed URLs and unfinished equations belong to the text.
+      // Opening a picker here intercepts Enter even after Markdown converts the link.
+      if (Editor.hasPath(editor, selection.anchor.path)) {
         const [leaf] = Editor.node(editor, selection.anchor.path);
 
-        if (Text.isText(leaf) && (leaf.formula !== undefined || /(?:^|[^\\$])\${1,2}[^$\n]*$/.test(leaf.text.slice(0, selection.anchor.offset)))) return;
+        if (Text.isText(leaf)) {
+          const before = leaf.text.slice(0, selection.anchor.offset);
+
+          if (/\bhttps?:\/\S*$/i.test(before)) return;
+          if (inlineEquations && (leaf.formula !== undefined || /(?:^|[^\\$])\${1,2}[^$\n]*$/.test(before))) return;
+        }
       }
 
       if (triggerAtWordStart && triggerLength === 1) {

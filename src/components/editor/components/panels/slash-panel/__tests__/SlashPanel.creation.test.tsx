@@ -201,6 +201,16 @@ describe('slash database view admission', () => {
     expect(mockCreationOptions).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
   });
 
+  it('returns Enter to the editor when the slash search has no matching command', () => {
+    mockSearch = 'no-such-command';
+    render(<SlashPanel setEmojiPosition={jest.fn()} />);
+
+    expect(fireEvent.keyDown(mockEditorDom, { key: 'Enter' })).toBe(true);
+    expect(mockClosePanel).toHaveBeenCalledTimes(1);
+    expect(mockRemoveContent).not.toHaveBeenCalled();
+    expect(mockAddPage).not.toHaveBeenCalled();
+  });
+
   it('uses the latest admission decision on Enter without reattaching the keyboard listener', () => {
     mockSearch = 'chart';
     mockAction = { type: 'create' };
