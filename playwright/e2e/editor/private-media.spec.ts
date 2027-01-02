@@ -47,6 +47,7 @@ test.describe('Private uploads in documents', () => {
 
   // AppFlowy-Premium #1795
   test('Photo Gallery shows every uploaded photo, in fullscreen and after a reload', async ({ page }) => {
+    await page.route('**/fonts/lg.*', (route) => route.abort());
     await insertBlock(page, editor, 'photo', 'photoGallery');
     await page.locator('input[type="file"]').last().setInputFiles([ICON.file, PHOTO.file]);
     const gallery = editor.locator('.images-carousel');
@@ -64,6 +65,16 @@ test.describe('Private uploads in documents', () => {
     };
 
     await expectPhotos();
+    for (const [selector, pseudo] of [['.lg-prev', '::after'], ['.lg-next', '::before']]) {
+      const arrow = await gallery.locator(selector).evaluate((el, part) => {
+        const style = getComputedStyle(el, part);
+
+        return { content: style.content, mask: style.maskImage };
+      }, pseudo);
+
+      expect(arrow.content).toBe('""');
+      expect(arrow.mask).not.toBe('none');
+    }
     await gallery.hover();
     await page.getByRole('button', { name: 'Open in full screen' }).click();
     const fullscreen = page.getByTestId('gallery-preview-image');

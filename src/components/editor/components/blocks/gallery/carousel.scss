@@ -36,7 +36,23 @@
   }
 
 
+  // Some hosts block the gallery font. Its private-use glyphs then render as boxes.
+  .lg-prev::after, .lg-next::before {
+    content: '';
+    display: block;
+    width: 24px;
+    height: 24px;
+    background: currentColor;
+    mask: url('../../../../../assets/icons/alt_arrow_left.svg') center / contain no-repeat;
+  }
+
+  .lg-next::before {
+    mask-image: url('../../../../../assets/icons/alt_arrow_right.svg');
+  }
+
   .lg-next, .lg-prev {
+    font-size: 0;
+    line-height: 0;
     background: transparent;
     color: var(--text-secondary);
     @apply max-md:hidden;
