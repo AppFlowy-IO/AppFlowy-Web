@@ -337,7 +337,7 @@ export function AccountAppPanel() {
           <Row>
             <div className='flex flex-col gap-1'>
               <div className='text-sm font-semibold text-text-primary'>
-                {t('settings.accountPage.login.title')}
+                {t('settings.accountPage.login.logoutLabel')}
               </div>
               <div className='text-xs text-text-secondary'>
                 {t('settings.accountPage.login.description')}
