@@ -8,7 +8,8 @@ import korean from '@/@types/translations/ko-KR.json';
 import simplifiedChinese from '@/@types/translations/zh-CN.json';
 import traditionalChinese from '@/@types/translations/zh-TW.json';
 import { ERROR_CODE } from '@/application/constants';
-import type { MeetingChatAnswer } from '@/application/services/js-services/http/meeting-chat-api';
+import * as chatApi from '@/application/services/js-services/http/meeting-chat-api';
+import type { MeetingChatAnswer, MeetingSkillTemplate } from '@/application/services/js-services/http/meeting-chat-api';
 import { getView } from '@/application/services/js-services/http/view-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
@@ -32,6 +33,7 @@ const mockT = (key: string, options?: { name?: string; number?: number; parent?:
 };
 
 let mockUser: string;
+let mockLocale: string;
 const docs: Y.Doc[] = [];
 
 jest.mock('@/application/services/js-services/http/view-api', () => ({ getView: jest.fn() }));
@@ -42,7 +44,7 @@ jest.mock('../meeting-task-publish', () => ({
   validateTaskTarget: jest.fn(),
   publishMeetingTasks: jest.fn(),
 }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT, i18n: { language: mockLocale } }) }));
 jest.mock('@/application/session/token', () => ({
   captureTokenSession: () => ({ userId: mockUser }),
   isTokenSessionCurrent: ({ userId }: { userId: string }) => userId === mockUser,
@@ -50,6 +52,8 @@ jest.mock('@/application/session/token', () => ({
 
 beforeEach(() => {
   mockUser = 'owner';
+  mockLocale = 'en';
+  jest.spyOn(chatApi, 'getMeetingChatSkills').mockResolvedValue([]);
   jest.spyOn(console, 'debug').mockImplementation(jest.fn());
   localStorage.clear();
 });
@@ -67,6 +71,133 @@ function button(name: string) {
 function click(name: string) {
   fireEvent.click(button(name));
 }
+
+describe('Localized meeting skill defaults', () => {
+  const catalog = ['recap', 'followUp', 'tasks', 'detail', 'handoff'].map((id) => ({
+    id, name: `Server ${id}`, prompt: `Run ${id}`, ...(id === 'tasks' && { page_prompt: 'Include page items' }),
+  }));
+
+  it('shares one read across blocks and a page, keeps server order and derives the action from the ID', async () => {
+    const onRun = jest.fn();
+
+    jest.mocked(chatApi.getMeetingChatSkills).mockResolvedValue(catalog);
+    const menu = (docked = false) => <MeetingSkills workspaceId='menu-order' docked={docked} onRun={onRun} />;
+    const view = render(<>{menu()}{menu(true)}</>);
+
+    await waitFor(() => expect(screen.getAllByText('Server recap')).toHaveLength(2));
+    expect(chatApi.getMeetingChatSkills).toHaveBeenCalledTimes(1);
+    expect(chatApi.getMeetingChatSkills).toHaveBeenCalledWith('menu-order', 'en', expect.any(AbortSignal));
+    const [inline, corner] = screen.getAllByRole('group', { name: copy.title });
+
+    expect(within(inline).getAllByText(/^Server /).map((n) => n.textContent))
+      .toEqual(['Server followUp', 'Server tasks', 'Server detail', 'Server handoff', 'Server recap']);
+    for (const skill of catalog) fireEvent.click(within(inline).getByRole('button', { name: skill.name }));
+    fireEvent.pointerEnter(corner);
+    fireEvent.click(within(corner).getByRole('button', { name: 'Server tasks' }));
+    expect(onRun.mock.calls).toEqual([
+      ['Run recap', 'recap'], ['Run followUp', 'custom'], ['Run tasks', 'tasks'],
+      ['Run detail', 'detail'], ['Run handoff', 'custom'], ['Include page items', 'tasks'],
+    ]);
+    view.unmount();
+    render(menu());
+    await screen.findByText('Server recap');
+    expect(chatApi.getMeetingChatSkills).toHaveBeenCalledTimes(1);
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('keeps personal edits ahead of defaults and restores current server prompts, including new IDs', async () => {
+    const onRun = jest.fn();
+    const key = 'appflowy:meeting-skills:override:owner';
+    const mine = { id: 'mine', name: 'Personal', prompt: 'Only mine' };
+
+    localStorage.setItem(key, JSON.stringify([
+      mine, { id: 'tasks', name: 'My tasks', prompt: 'My own instructions' },
+      { id: 'followUp', name: 'My draft', prompt: 'Write it' },
+    ]));
+    jest.mocked(chatApi.getMeetingChatSkills).mockResolvedValue(catalog);
+    render(<MeetingSkills workspaceId='override' docked onRun={onRun} />);
+    fireEvent.pointerEnter(screen.getByRole('group', { name: copy.title }));
+    await screen.findByText('Server recap');
+    expect(screen.queryByText('Server followUp')).toBeNull();
+    click('My tasks');
+    expect(onRun).toHaveBeenLastCalledWith('My own instructions', 'tasks');
+    click('Edit My tasks');
+    click(copy.restore);
+    click('Server tasks');
+    expect(onRun).toHaveBeenLastCalledWith('Include page items', 'tasks');
+    click('Edit My draft');
+    click(copy.restore);
+    click('Server followUp');
+    expect(onRun).toHaveBeenLastCalledWith('Run followUp', 'custom');
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([mine]);
+  });
+
+  it('keeps page checkboxes in scope when the server has no page-specific task prompt', async () => {
+    const onRun = jest.fn();
+
+    jest.mocked(chatApi.getMeetingChatSkills).mockResolvedValue(catalog.map(({ id, name, prompt }) => ({ id, name, prompt })));
+    render(<MeetingSkills workspaceId='page-prompt' docked onRun={onRun} />);
+    fireEvent.pointerEnter(screen.getByRole('group', { name: copy.title }));
+    await screen.findByText('Server tasks');
+    click('Server tasks');
+    expect(onRun).toHaveBeenLastCalledWith(copy.pageTasksPrompt, 'tasks');
+  });
+
+  it('cancels an unfinished shared read only after the last menu closes', async () => {
+    const get = jest.mocked(chatApi.getMeetingChatSkills).mockImplementation(() => new Promise(() => undefined));
+    const menu = <MeetingSkills workspaceId='leave' onRun={jest.fn()} />;
+    const first = render(menu);
+    const second = render(menu);
+    const signal = get.mock.calls[0][2];
+
+    expect(get).toHaveBeenCalledTimes(1);
+    await act(async () => first.unmount());
+    expect(signal.aborted).toBe(false);
+    await act(async () => second.unmount());
+    expect(signal.aborted).toBe(true);
+  });
+
+  it('does not apply a late response or a pending edit across workspace, locale or account switches', async () => {
+    const settle: Array<(skills: MeetingSkillTemplate[]) => void> = [];
+    const get = jest.mocked(chatApi.getMeetingChatSkills).mockImplementation(() => new Promise((resolve) => settle.push(resolve)));
+    const onRun = jest.fn();
+    const menu = (id: string) => <MeetingSkills workspaceId={id} onRun={onRun} />;
+    const view = render(menu('old'));
+
+    click('Edit ' + copy.detail);
+    view.rerender(menu('new'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    mockLocale = 'ja-JP';
+    view.rerender(menu('new'));
+    expect(get.mock.calls.map(([id, locale]) => [id, locale])).toEqual([['old', 'en'], ['new', 'en'], ['new', 'ja-JP']]);
+    await act(async () => { settle[2](catalog); });
+    expect(get.mock.calls[0][2].aborted).toBe(true);
+    expect(get.mock.calls[1][2].aborted).toBe(true);
+    await act(async () => {
+      settle[0](catalog.slice(1));
+      settle[1](catalog.slice(2));
+    });
+    click('Server recap');
+    expect(onRun).toHaveBeenCalledWith('Run recap', 'recap');
+    view.rerender(menu('pending'));
+    expect(screen.queryByText('Server recap')).toBeNull();
+    mockUser = 'another';
+    await act(async () => { settle[3](catalog); });
+    expect(screen.queryByText('Server recap')).toBeNull();
+    click(copy.recap);
+    expect(onRun).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['unsupported', 'malformed'])('retains bundled skills when the catalog is %s', async (failure) => {
+    const onRun = jest.fn();
+
+    if (failure === 'unsupported') jest.mocked(chatApi.getMeetingChatSkills).mockRejectedValue(new Error('404'));
+    await act(async () => { render(<MeetingSkills workspaceId={failure} onRun={onRun} />); });
+    click(copy.recap);
+    expect(onRun).toHaveBeenCalledWith(copy.recapPrompt, 'recap');
+    expect(button(copy.prd)).toBeTruthy();
+  });
+});
 
 describe('After meeting skills', () => {
   it.each([

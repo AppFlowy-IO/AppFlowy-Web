@@ -5,7 +5,7 @@ import { Log } from '@/utils/log';
 
 import { getAxios, initAPIService } from '../core';
 import { coordinateMeeting, getMeetingStreamingToken, deleteMeetingTranscript, getMeetingParagraphs, getMeetingTranscript, getMeetingUsage, submitMeetingTranscript, uploadMeetingAudio } from '../meeting-api';
-import { getMeetingChatSuggestions, meetingChatClient } from '../meeting-chat-api';
+import { getMeetingChatSkills, getMeetingChatSuggestions, meetingChatClient } from '../meeting-chat-api';
 
 jest.mock('@/application/session/token', () => ({
   captureTokenSession: jest.fn(() => ({ generation: 1, userId: 'test-user' })),
@@ -42,6 +42,40 @@ describe('Flutter meeting HTTP contract', () => {
   });
   afterEach(() => { http.reset(); storage.reset(); });
   afterAll(() => { http.restore(); storage.restore(); });
+
+  it('requests the localized skills once with workspace authentication and no meeting content', async () => {
+    const signal = new AbortController().signal;
+    const skills = ['recap', 'newDraft', 'tasks', 'detail'].map((id) => ({
+      id, name: id, prompt: `Private prompt for ${id}`, ...(id === 'tasks' && { page_prompt: 'Include unchecked items' }),
+    }));
+
+    http.onGet(matchCloudPath('/api/ai/workspace/meeting-chat/skills')).reply(200, { code: 0, data: { skills } });
+    await expect(getMeetingChatSkills('workspace', 'zh-TW', signal)).resolves.toEqual(skills);
+    expect(http.history.get).toHaveLength(1);
+    const [request] = http.history.get;
+
+    expect(request.params).toEqual({ locale: 'zh-TW' });
+    expect(request.headers?.Authorization).toBe('Bearer test-token');
+    expect(request.signal).toBe(signal);
+    expect(request.data).toBeUndefined();
+    expect(JSON.stringify(jest.mocked(Log.debug).mock.calls)).not.toContain('Private prompt');
+  });
+
+  it('rejects a partial or malformed skills catalog as a unit', async () => {
+    const base = ['recap', 'detail', 'tasks'].map((id) => ({ id, name: id, prompt: 'Draft' }));
+    const [recap, detail, tasks] = base;
+    const invalid = [
+      null, {}, [], [recap, detail, { ...tasks, id: 'another' }], [...base, recap], [...base, null],
+      [...base, { id: 'bad', name: ' ', prompt: 'Draft' }], [recap, detail, { ...tasks, page_prompt: 1 }],
+      [recap, detail, { ...tasks, prompt: '字'.repeat(667) }],
+      [...base, ...Array.from({ length: 10 }, (_, i) => ({ ...recap, id: `extra${i}` }))],
+    ];
+
+    for (const skills of invalid) {
+      http.onGet(matchCloudPath('/api/ai/workspace/meeting-chat/skills')).replyOnce(200, { code: 0, data: { skills } });
+      await expect(getMeetingChatSkills('workspace', 'en', new AbortController().signal)).resolves.toEqual([]);
+    }
+  });
 
   it.each(['page', 'database'] as const)('requests private localized %s suggestions without sending content', async (context) => {
     const signal = new AbortController().signal;

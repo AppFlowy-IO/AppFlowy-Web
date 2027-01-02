@@ -13,7 +13,16 @@ export function meetingHistoryLimit(scope: MeetingScope) {
   return scope.context === 'meetings' ? 6 : 30;
 }
 
-export type MeetingSkill = 'recap' | 'detail' | 'tasks' | 'custom';
+export const MEETING_ACTIONS = ['recap', 'detail', 'tasks'] as const;
+export const MAX_MEETING_SKILLS = 12;
+export type MeetingSkill = typeof MEETING_ACTIONS[number] | 'custom';
+
+export interface MeetingSkillTemplate {
+  id: string;
+  name: string;
+  prompt: string;
+  page_prompt?: string;
+}
 
 export type MeetingQuestion = MeetingScope & {
   selected_block_ids?: string[];
@@ -140,6 +149,29 @@ export interface SuggestionSource {
   workspaceId: string;
   sourceId: string;
   context: 'page' | 'database';
+}
+
+/** Load the localized catalog as a unit. An incomplete response must not displace a built-in action. */
+export async function getMeetingChatSkills(workspaceId: string, locale: string, signal: AbortSignal): Promise<MeetingSkillTemplate[]> {
+  const data = await executeAPIRequest<{ skills: MeetingSkillTemplate[] }>(
+    () => getAxios()?.get(path(workspaceId) + '/skills', { params: { locale }, signal, timeout: 10_000 }),
+    privateResponse
+  );
+  const skills = data?.skills;
+
+  if (!Array.isArray(skills) || skills.length < MEETING_ACTIONS.length || skills.length > MAX_MEETING_SKILLS) return [];
+  const ids = new Set<string>();
+  const validPrompt = (text: unknown) => typeof text === 'string' && !!text.trim() && new TextEncoder().encode(text).length <= 2000;
+
+  for (const skill of skills) {
+    if (!skill || typeof skill.id !== 'string' || !/^[\w.-]{1,80}$/.test(skill.id) || ids.has(skill.id) ||
+      typeof skill.name !== 'string' || !skill.name.trim() || skill.name.length > 80 || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(skill.name) ||
+      !validPrompt(skill.prompt) || (skill.page_prompt !== undefined && (skill.id !== 'tasks' || !validPrompt(skill.page_prompt)))) return [];
+
+    ids.add(skill.id);
+  }
+
+  return MEETING_ACTIONS.every((id) => ids.has(id)) ? skills : [];
 }
 
 /** Read optional starter questions without saving a chat turn or sending any page text. */

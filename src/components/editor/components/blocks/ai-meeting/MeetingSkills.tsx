@@ -2,8 +2,13 @@ import { nanoid } from 'nanoid';
 import { createContext, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { MeetingSkill } from '@/application/services/js-services/http/meeting-chat-api';
-import { captureTokenSession, isTokenSessionCurrent } from '@/application/session/token';
+import {
+  MAX_MEETING_SKILLS as MAX_SKILLS,
+  MEETING_ACTIONS as DEFAULTS,
+  type MeetingSkill,
+  type MeetingSkillTemplate,
+} from '@/application/services/js-services/http/meeting-chat-api';
+import { captureTokenSession, isTokenSessionCurrent, type TokenSessionWitness } from '@/application/session/token';
 import { ViewLayout } from '@/application/types';
 import { ReactComponent as AIIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as EditIcon } from '@/assets/icons/edit.svg';
@@ -21,11 +26,11 @@ import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from '@/comp
 import { cn } from '@/lib/utils';
 import { isMac } from '@/utils/hotkeys';
 
-const DEFAULTS = ['recap', 'detail', 'tasks'] as const;
+import { useMeetingSkillDefaults } from './useMeetingSkillDefaults';
+
 // These use the same private answer route as a personal prompt. Only the
 // original actions can request a task preview or summary replacement.
 const DRAFTS = ['actionDraft', 'handoff', 'gaps', 'painPoints', 'prd'] as const;
-const MAX_SKILLS = 12;
 const CHANGED = 'appflowy-meeting-skills-changed';
 
 interface Skill {
@@ -133,10 +138,20 @@ interface Props {
   onRun: RunMeetingSkill;
 }
 
-/** Only manually saved templates are reusable between meetings. */
-export function MeetingSkills({ workspaceId, docked, inView = true, onAsk, onRun }: Props) {
-  const { t } = useTranslation();
+/** Discard an open edit before switching the workspace or localized defaults. */
+export function MeetingSkills(props: Props) {
+  const { i18n } = useTranslation();
+  const locale = i18n?.language || i18n?.resolvedLanguage || 'en';
   const [session] = useState(captureTokenSession);
+
+  return <SkillMenu key={JSON.stringify([props.workspaceId, locale])} {...props} locale={locale} session={session} />;
+}
+
+function SkillMenu({ workspaceId, docked, inView = true, onAsk, onRun, locale, session }: Props & {
+  locale: string; session: TokenSessionWitness;
+}) {
+  const { t } = useTranslation();
+  const remote = useMeetingSkillDefaults(workspaceId, locale, session);
   const [expanded, setExpanded] = useState(!docked);
   // Control the popover so the panel is pinned before focus moves into its portal.
   const [supportOpen, setSupportOpen] = useState(false);
@@ -159,11 +174,16 @@ export function MeetingSkills({ workspaceId, docked, inView = true, onAsk, onRun
   // shortcuts and only untouched suggestions yield space to new ones.
   const custom = saved.filter((s) => kind(s.id) === 'custom').slice(0, MAX_SKILLS - DEFAULTS.length);
   const slots = MAX_SKILLS - DEFAULTS.length - custom.length;
-  const suggestions = DRAFTS.filter((id) => !custom.some((s) => s.id === id)).slice(0, slots);
-  const skills = [...custom, ...[...DEFAULTS, ...suggestions].map((id) => saved.find((s) => s.id === id) ?? {
+  const defaults: MeetingSkillTemplate[] = remote ?? [...DEFAULTS, ...DRAFTS].map((id) => ({
     id, name: t(`document.aiMeeting.skills.${id}`),
-    prompt: t(docked && id === 'tasks' ? 'document.aiMeeting.skills.pageTasksPrompt' : `document.aiMeeting.skills.${id}Prompt`),
-  })];
+    prompt: t(`document.aiMeeting.skills.${id}Prompt`),
+  }));
+  const suggestions = defaults.filter(({ id }) => kind(id) === 'custom' && !custom.some((s) => s.id === id)).slice(0, slots);
+  const skills = [...custom, ...defaults
+    .filter((s) => kind(s.id) !== 'custom' || suggestions.includes(s))
+    .map(({ id, name, prompt, page_prompt }) => saved.find((s) => s.id === id) ?? {
+      id, name, prompt: docked && id === 'tasks' ? page_prompt ?? t('document.aiMeeting.skills.pageTasksPrompt') : prompt,
+    })];
   const atLimit = slots === 0;
   const title = t('document.aiMeeting.skills.title');
   const create = t('document.aiMeeting.skills.create');
@@ -378,7 +398,7 @@ export function MeetingSkills({ workspaceId, docked, inView = true, onAsk, onRun
               <DialogFooter className='flex-wrap'>
                 {saved.some((skill) => skill.id === draft.id) && (
                   <Button type='button' variant='ghost' onClick={() => save(true)}>
-                    {[...DEFAULTS, ...DRAFTS].some((id) => id === draft.id)
+                    {defaults.some(({ id }) => id === draft.id)
                       ? t('document.aiMeeting.skills.restore') : t('button.delete')}
                   </Button>
                 )}
