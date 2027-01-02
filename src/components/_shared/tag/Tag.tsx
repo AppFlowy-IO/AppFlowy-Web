@@ -1,4 +1,4 @@
-import { FC, useMemo } from 'react';
+import { FC, type Ref, useMemo } from 'react';
 
 import { ReactComponent as CircleIcon } from '@/assets/icons/circle.svg';
 import { cn } from '@/lib/utils';
@@ -7,11 +7,12 @@ export interface TagProps {
   bgColor?: string;
   textColor?: string;
   label?: string;
+  labelRef?: Ref<HTMLDivElement>;
   badge?: string;
   compact?: boolean;
 }
 
-export const Tag: FC<TagProps> = ({ bgColor, textColor, label, badge, compact }) => {
+export const Tag: FC<TagProps> = ({ bgColor, textColor, label, labelRef, badge, compact }) => {
   const className = useMemo(() => {
     return cn(
       'text-[0.75rem] leading-[1.5] truncate',
@@ -37,7 +38,7 @@ export const Tag: FC<TagProps> = ({ bgColor, textColor, label, badge, compact })
           className={`!h-1.5 !w-1.5 min-w-1.5`}
         />
       )}
-      <div className={'truncate'}>{label}</div>
+      <div ref={labelRef} className={'truncate'}>{label}</div>
     </div>
   );
 };

@@ -1,5 +1,4 @@
-import { Tooltip } from '@mui/material';
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FieldType, parseSelectOptionTypeOptions, useFieldSelector } from '@/application/database-yjs';
@@ -9,10 +8,36 @@ import { VerificationStatus } from '@/application/page-verification/types';
 import { YjsDatabaseKey } from '@/application/types';
 import { ReactComponent as CheckboxCheckSvg } from '@/assets/icons/check_filled.svg';
 import { ReactComponent as CheckboxUncheckSvg } from '@/assets/icons/uncheck.svg';
-import { Tag } from '@/components/_shared/tag';
+import { Tag, type TagProps } from '@/components/_shared/tag';
 import { useBoardColumnDisplay } from '@/components/database/components/board/group/board-display-context';
 import { SelectOptionColorMap, SelectOptionFgColorMap } from '@/components/database/components/cell/cell.const';
 import { VerificationStatusLabel } from '@/components/page-verification/VerificationStatusIcon';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+function ColumnTag({ label, ...colors }: Pick<TagProps, 'label' | 'textColor' | 'bgColor'>) {
+  const text = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState<string>();
+
+  return (
+    <Tooltip
+      delayDuration={1000}
+      disableHoverableContent
+      open={Boolean(label && shown === label)}
+      onOpenChange={(open) => {
+        const el = text.current;
+
+        setShown(open && el && el.scrollWidth > el.clientWidth ? label : undefined);
+      }}
+    >
+      <TooltipTrigger asChild>
+        <div>
+          <Tag label={label} labelRef={text} {...colors} />
+        </div>
+      </TooltipTrigger>
+      <TooltipContent sideOffset={4}>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
 
 /**
  * The tint of a board column (WP09 §1.5): its option colour while "Color
@@ -65,28 +90,24 @@ export function useRenderColumn(id: string, fieldId: string) {
       const label = isFieldId ? `${t('button.no')} ${fieldName}` : option?.name || '';
 
       return (
-        <Tooltip title={label} enterNextDelay={1000} enterDelay={1000}>
-          <span>
-            <Tag
-              label={label}
-              // `Tag` takes CSS variable names: a tinted column's tag uses the block border and text colours.
-              textColor={
-                tint
-                  ? `--block-text-color-${tint.index}`
-                  : option?.color
-                  ? SelectOptionFgColorMap[option?.color]
-                  : 'text-text-primary'
-              }
-              bgColor={
-                tint
-                  ? `--block-border-color-${tint.index}`
-                  : option?.color
-                  ? SelectOptionColorMap[option?.color]
-                  : 'transparent'
-              }
-            />
-          </span>
-        </Tooltip>
+        <ColumnTag
+          label={label}
+          // `Tag` takes CSS variable names: a tinted column's tag uses the block border and text colours.
+          textColor={
+            tint
+              ? `--block-text-color-${tint.index}`
+              : option?.color
+              ? SelectOptionFgColorMap[option?.color]
+              : 'text-text-primary'
+          }
+          bgColor={
+            tint
+              ? `--block-border-color-${tint.index}`
+              : option?.color
+              ? SelectOptionColorMap[option?.color]
+              : 'transparent'
+          }
+        />
       );
     }
 
