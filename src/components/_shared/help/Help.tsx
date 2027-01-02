@@ -1,6 +1,4 @@
 import { Button, Divider, Portal, Tooltip } from '@mui/material';
-import Box from '@mui/material/Box';
-import { PopoverProps } from '@mui/material/Popover';
 import * as React from 'react';
 import { useContext } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,40 +14,42 @@ import { ReactComponent as SunIcon } from '@/assets/icons/sun.svg';
 import { notify } from '@/components/_shared/notify';
 import { Popover } from '@/components/_shared/popover';
 import { ThemeModeContext } from '@/components/main/useAppThemeMode';
+import { cn } from '@/lib/utils';
 import { copyTextToClipboard } from '@/utils/copy';
 
-const popoverProps: Partial<PopoverProps> = {
-  anchorOrigin: {
-    vertical: 'top',
-    horizontal: 'right',
-  },
-  transformOrigin: {
-    vertical: 'bottom',
-    horizontal: 'right',
-  },
-};
-
-export default function Help() {
-  const ref = React.useRef<HTMLDivElement | null>(null);
+export default function Help({ inHeader }: { inHeader: boolean }) {
+  const ref = React.useRef<HTMLButtonElement>(null);
   const [open, setOpen] = React.useState(false);
   const { t } = useTranslation();
   const { isDark, setDark } = useContext(ThemeModeContext) || {};
 
   return (
-    <Portal>
-      <Box className={'fixed bottom-6 right-6'} sx={{ transform: 'translateZ(0px)', flexGrow: 1 }}>
+    <Portal disablePortal={inHeader}>
+      <div className={inHeader ? 'flex' : 'fixed bottom-8 right-6'}>
         <Tooltip title={t('questionBubble.help')}>
-          <div ref={ref} onClick={() => setOpen(!open)} className={'py-2'}>
-            <div
-              className={
-                'flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-border-primary bg-surface-primary shadow-md hover:bg-surface-primary-hover'
-              }
-            >
-              <SupportIcon className={'h-5 w-5'} />
-            </div>
-          </div>
+          <button
+            type='button'
+            ref={ref}
+            aria-label={t('questionBubble.help')}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className={cn(
+              'flex items-center justify-center hover:bg-surface-primary-hover',
+              inHeader
+                ? 'h-7 w-7 rounded-300 text-icon-secondary'
+                : 'h-9 w-9 rounded-full border border-border-primary bg-surface-primary shadow-md'
+            )}
+          >
+            <SupportIcon className={'h-5 w-5'} />
+          </button>
         </Tooltip>
-        <Popover {...popoverProps} open={open} anchorEl={ref.current} onClose={() => setOpen(false)}>
+        <Popover
+          anchorOrigin={{ vertical: inHeader ? 'bottom' : 'top', horizontal: 'right' }}
+          transformOrigin={{ vertical: inHeader ? 'top' : 'bottom', horizontal: 'right' }}
+          open={open}
+          anchorEl={ref.current}
+          onClose={() => setOpen(false)}
+        >
           <div className={'flex h-fit w-[240px] flex-col gap-1 p-2'}>
             <Button
               color={'inherit'}
@@ -163,7 +163,7 @@ export default function Help() {
             </p>
           </div>
         </Popover>
-      </Box>
+      </div>
     </Portal>
   );
 }
