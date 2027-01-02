@@ -20,6 +20,7 @@ test.describe('Formula field', () => {
 
   test('computes from other properties, updates live and formats numbers', async ({ page, request }) => {
     test.setTimeout(240_000);
+    await page.setViewportSize({ width: 1280, height: 800 });
     await loginAndCreateGrid(page, request, generateRandomEmail());
 
     // A Number column with a value per row.
@@ -39,8 +40,10 @@ test.describe('Formula field', () => {
     await PropertyMenuSelectors.propertyTypeTrigger(page).last().hover({ force: true });
     const formulaOption = PropertyMenuSelectors.propertyTypeOption(page, FieldType.Formula).last();
 
-    await formulaOption.waitFor({ state: 'attached' });
-    await formulaOption.evaluate((element) => (element as HTMLElement).click());
+    // The full list fits at this height. Check before a click could scroll it into view.
+    await expect(PropertyMenuSelectors.propertyTypeOption(page, FieldType.Rollup).last()).toBeInViewport({ ratio: 1 });
+    await expect(formulaOption).toBeInViewport({ ratio: 1 });
+    await formulaOption.click();
 
     const dialog = page.getByTestId('formula-editor-dialog');
 
