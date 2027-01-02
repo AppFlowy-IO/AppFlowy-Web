@@ -15,7 +15,7 @@ jest.mock('slate-react', () => ({ useSlateStatic: () => mockEditor }));
 jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ workspaceId: mockWorkspace }) }));
 jest.mock('@/components/app/hooks/useServerInfo', () => ({ useIsOfficialHosted: () => true }));
 jest.mock('@/components/app/hooks/useSubscriptionPlan', () => ({ useSubscriptionPlan: () => ({}) }));
-jest.mock('@/components/main/app.hooks', () => ({ useAuthenticatedUserIdOptional: () => mockUser }));
+jest.mock('@/components/main/app.hooks', () => ({ useAuthenticatedUserIdOptional: () => mockUser, useCurrentUserOptional: () => undefined }));
 jest.mock('@/application/integrations/meeting-settings', () => ({ getMeetingSettings: jest.fn() }));
 jest.mock('@/application/services/js-services/http/meeting-api', () => ({ getMeetingUsage: jest.fn() }));
 

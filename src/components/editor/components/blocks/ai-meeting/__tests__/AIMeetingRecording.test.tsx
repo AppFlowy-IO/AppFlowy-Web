@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { listMeetingBackups, MeetingCheckpoint } from '@/application/integrations/meeting-recovery';
 import { MeetingTranscription } from '@/application/integrations/meeting-transcription';
 import { getMeetingStreamingToken, reportMeetingDuration } from '@/application/services/js-services/http/meeting-api';
-import { SubscriptionInterval, SubscriptionPlan } from '@/application/types';
+import { Role, SubscriptionInterval, SubscriptionPlan } from '@/application/types';
+import { AuthInternalContext, AuthInternalContextType } from '@/components/app/contexts/AuthInternalContext';
 import { RowPeekHostContext } from '@/components/database/row-peek/RowPeekGuards';
 
 import { AIMeetingRecording } from '../AIMeetingRecording';
@@ -330,6 +331,18 @@ describe('AI meeting recording attempts', () => {
       );
     }
 
+    expect(microphone.audio.stop).toHaveBeenCalled();
+  });
+
+  it('addresses the current Free workspace owner directly on recording exhaustion', async () => {
+    const auth = {
+      userWorkspaceInfo: { selectedWorkspace: { id: `workspace-${workspaceSequence}`, role: Role.Owner } },
+    } as AuthInternalContextType;
+
+    jest.mocked(getMeetingStreamingToken).mockRejectedValueOnce({ code: 1129 });
+    render(<AuthInternalContext.Provider value={auth}>{recording()}</AuthInternalContext.Provider>);
+    await start();
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('document.aiMeeting.import.limitFree'));
     expect(microphone.audio.stop).toHaveBeenCalled();
   });
 

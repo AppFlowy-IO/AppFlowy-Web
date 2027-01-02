@@ -14,7 +14,6 @@ import {
 } from '@/application/integrations/transcription-result';
 import { whenImportRecoverable } from '@/application/integrations/transcription-session';
 import {
-  canUpgradeTranscriptionToPro,
   isTranscriptionLimitError,
   transcriptionUsage,
 } from '@/application/integrations/transcription-usage';
@@ -22,18 +21,18 @@ import { YoutubeCaptionTranscript } from '@/application/integrations/youtube-url
 import { getMeetingUsage } from '@/application/services/js-services/http/meeting-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { assertDocExists } from '@/application/slate-yjs/utils/yjs';
-import { AIMeetingBlockData, SubscriptionPlan, WorkspaceUsageAndLimit } from '@/application/types';
+import { AIMeetingBlockData, WorkspaceUsageAndLimit } from '@/application/types';
 import { createSharedRequest, type SharedRequest } from '@/application/utils/shared-request';
 import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
 import { useMeetingSettings } from '@/components/app/hooks/useMeetingSettings';
 import { useIsOfficialHosted } from '@/components/app/hooks/useServerInfo';
-import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { getErrorMessage } from '@/utils/errors';
 
 import { applyAudioTranscript, hasEmptyTranscript, isLiveMeeting, readMeetingData, updateMeetingData } from './ai-meeting.import';
 import { getSummaryLanguageCode } from './ai-meeting.summary-language';
+import { useMeetingQuota } from './useMeetingQuota';
 
 function clearUsageError(error: unknown) {
   return error instanceof AudioTranscriptionError && error.code === 'usageFailed' ? undefined : error;
@@ -88,7 +87,7 @@ export function useAIMeetingImport({
 }) {
   const { t } = useTranslation();
   const editor = useSlateStatic() as YjsEditor;
-  const { workspaceId, getSubscriptions, awareness } = useEditorContext();
+  const { workspaceId, awareness } = useEditorContext();
   const userId = useAuthenticatedUserIdOptional();
   const hosted = useIsOfficialHosted();
   const [stage, setStage] = useState<AudioTranscriptionStage>('idle');
@@ -124,19 +123,7 @@ export function useAIMeetingImport({
   const shouldCheckUsage = eligible && hosted && isEmptyMeeting;
   const recordingTooLong = error instanceof AudioTranscriptionError && error.code === 'recordingTooLong';
   const needsMoreMinutes = quotaExceeded || recordingTooLong;
-  const getMeetingSubscriptions = useCallback(async () => {
-    const subscriptions = await getSubscriptions?.();
-
-    if (!subscriptions) throw new Error('Workspace subscription details are unavailable');
-    return subscriptions.map((subscription) =>
-      subscription.plan === SubscriptionPlan.AIMax ? { ...subscription, plan: SubscriptionPlan.Pro } : subscription
-    );
-  }, [getSubscriptions]);
-  const { activeSubscriptionPlan } = useSubscriptionPlan(getSubscriptions ? getMeetingSubscriptions : undefined, {
-    cacheKey: `meeting-quota:${workspaceId}`,
-    enabled: needsMoreMinutes && hosted,
-  });
-  const canUpgrade = Boolean(getSubscriptions) && canUpgradeTranscriptionToPro(hosted, activeSubscriptionPlan);
+  const { canUpgrade, freeLimitMessage } = useMeetingQuota(workspaceId, needsMoreMinutes);
 
   const reloadUsage = useCallback(async () => {
     if (!shouldCheckUsage || !mounted.current) return;
@@ -435,12 +422,12 @@ export function useAIMeetingImport({
   const errorCode = error instanceof AudioTranscriptionError ? error.code : undefined;
   const errorDetail = error instanceof AudioTranscriptionError ? error.detail : error;
   const message = quotaExceeded
-    ? canUpgrade
-      ? t('document.aiMeeting.import.limitFree')
-      : getErrorMessage(
-          errorDetail,
-          t(hosted ? 'document.aiMeeting.import.limitPaid' : 'document.aiMeeting.import.limitSelfHosted')
-        )
+    ? freeLimitMessage ?? getErrorMessage(
+        errorDetail,
+        t(hosted ? 'document.aiMeeting.import.limitPaid' : 'document.aiMeeting.import.limitSelfHosted')
+      )
+    : recordingTooLong && !canUpgrade
+    ? t('document.aiMeeting.import.errors.quotaExceeded')
     : errorCode === 'serviceError' && typeof errorDetail === 'string' && errorDetail.trim()
     ? errorDetail
     : errorCode

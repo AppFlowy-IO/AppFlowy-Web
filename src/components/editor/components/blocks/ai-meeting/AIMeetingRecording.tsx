@@ -1,14 +1,11 @@
-import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useSyncExternalStore, type Ref } from 'react';
+import { useContext, useEffect, useImperativeHandle, useMemo, useRef, useSyncExternalStore, type Ref } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslation } from 'react-i18next';
 import { useSlateStatic } from 'slate-react';
 
 import { ERROR_CODE } from '@/application/constants';
 import { consumeMeetingStart } from '@/application/integrations/meeting-start';
 import { MeetingAudioSource, MeetingRecordingError } from '@/application/integrations/meeting-transcription';
 import { YjsEditor } from '@/application/slate-yjs';
-import { SubscriptionPlan } from '@/application/types';
-import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { isAPIErrorCode } from '@/utils/errors';
@@ -17,6 +14,7 @@ import { matches, MeetingRecorder } from './meeting-recorder';
 import { MeetingRecorderContext } from './MeetingRecorderContext';
 import { MeetingRecordingAlert, MeetingRecordingControls } from './MeetingRecordingControls';
 import { MeetingStartButton } from './MeetingStartButton';
+import { useMeetingQuota } from './useMeetingQuota';
 
 export function AIMeetingRecording({
   workspaceId,
@@ -49,8 +47,7 @@ export function AIMeetingRecording({
   speakerLabels?: boolean;
   onActiveChange?: (active: boolean) => void;
 }) {
-  const { t } = useTranslation();
-  const { getSubscriptions, mentionContext } = useEditorContext();
+  const { mentionContext } = useEditorContext();
   const userId = useAuthenticatedUserIdOptional();
   const editor = useSlateStatic() as YjsEditor;
   const shared = useContext(MeetingRecorderContext);
@@ -76,28 +73,7 @@ export function AIMeetingRecording({
   const quotaExceeded =
     (failure instanceof MeetingRecordingError && failure.code === 'quotaExceeded') ||
     isAPIErrorCode(failure, ERROR_CODE.AI_MEETING_TRANSCRIPTION_LIMIT_EXCEEDED);
-  const getMeetingSubscriptions = useCallback(async () => {
-    const subscriptions = await getSubscriptions?.();
-
-    if (!subscriptions) throw new Error('Workspace subscription details are unavailable');
-
-    // AI Max has the same transcription allowance as Pro. Keep its paid
-    // entitlement in a separate cache scope so this cannot grant other Pro features.
-    return subscriptions.map((subscription) =>
-      subscription.plan === SubscriptionPlan.AIMax ? { ...subscription, plan: SubscriptionPlan.Pro } : subscription
-    );
-  }, [getSubscriptions]);
-  const { activeSubscriptionPlan } = useSubscriptionPlan(getSubscriptions ? getMeetingSubscriptions : undefined, {
-    cacheKey: `meeting-quota:${workspaceId}`,
-    enabled: quotaExceeded,
-  });
-  const quotaMessage =
-    quotaExceeded && getSubscriptions && activeSubscriptionPlan === SubscriptionPlan.Free
-      ? t('billingLimits.freeTranscriptionLimit', {
-          defaultValue:
-            'This workspace has reached its free transcription limit. Ask the workspace owner to upgrade to Pro for more transcription time.',
-        })
-      : undefined;
+  const { freeLimitMessage } = useMeetingQuota(workspaceId, quotaExceeded);
 
   useEffect(() => {
     finished.current = onFinished;
@@ -182,7 +158,7 @@ export function AIMeetingRecording({
           hasError={!!failure}
         />
       )}
-      {!!failure && <MeetingRecordingAlert failure={failure} message={quotaMessage} />}
+      {!!failure && <MeetingRecordingAlert failure={failure} message={freeLimitMessage} />}
     </div>
   );
 
