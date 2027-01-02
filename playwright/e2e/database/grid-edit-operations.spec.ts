@@ -5,7 +5,8 @@
  * Migrated from: cypress/e2e/database/grid-edit-operations.cy.ts
  */
 import { test, expect } from '@playwright/test';
-import { AddPageSelectors, DatabaseGridSelectors } from '../../support/selectors';
+import { loginAndCreateGrid } from '../../support/field-type-helpers';
+import { AddPageSelectors, DatabaseGridSelectors, GridFieldSelectors } from '../../support/selectors';
 import { generateRandomEmail } from '../../support/test-config';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
 import { waitForGridReady } from '../../support/database-ui-helpers';
@@ -23,6 +24,34 @@ test.describe('Database Grid Edit Operations', () => {
     });
 
     await page.setViewportSize({ width: 1280, height: 720 });
+  });
+
+  test('keeps the whole property editor on screen when inserting past the right edge', async ({ page, request }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: 1360, height: 800 });
+    await loginAndCreateGrid(page, request, generateRandomEmail());
+
+    const header = GridFieldSelectors.allFieldHeaders(page).last();
+    const input = page.getByTestId('property-name-input');
+    const menu = page.locator('[data-slot="dropdown-menu-content"]').filter({ has: input });
+
+    for (let index = 0; index < 8; index++) {
+      const box = await header.boundingBox();
+
+      if (!box) throw new Error('Missing last column header');
+      // Click the visible part without scrolling the new column into view.
+      await page.mouse.click(box.x + 16, box.y + box.height / 2);
+      await page.getByTestId('grid-field-insert-right').click();
+      await expect(input).toBeFocused();
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      if (box.x + box.width > 1360) return;
+
+      await input.fill('Column ' + index);
+      await input.press('Enter');
+      await expect(input).toBeHidden();
+    }
+
+    throw new Error('The grid did not reach the right edge');
   });
 
   test('should create a database grid page, refresh, edit first row, and verify the changes', async ({
