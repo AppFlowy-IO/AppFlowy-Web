@@ -1947,43 +1947,50 @@ export function useNewFormQuestionDispatch() {
   );
 }
 
+type PropertyPosition = { anchorId: string; side: 'left' | 'right' };
+
 export function useNewPropertyDispatch() {
   const database = useDatabase();
   const sharedRoot = useSharedRoot();
+  const activeViewId = useDatabaseViewId();
 
   return useCallback(
-    (fieldType: FieldType) => {
+    (fieldType: FieldType, position?: PropertyPosition) => {
       const fieldId = nanoid(6);
+      const fields = database.get(YjsDatabaseKey.fields);
+      const views = database.get(YjsDatabaseKey.views);
 
-      executeOperationWithAllViews(
+      executeOperations(
         sharedRoot,
-        database,
-        (view) => {
-          const fields = database?.get(YjsDatabaseKey.fields);
-          const fieldOrders = view?.get(YjsDatabaseKey.field_orders);
-          const fieldSettings = view?.get(YjsDatabaseKey.field_settings);
+        [
+          () => {
+            // The schema is shared, but only the originating view has a requested position.
+            fields.set(fieldId, createField(fieldType, fieldId));
+            views.forEach((view, viewId) => {
+              const order = view.get(YjsDatabaseKey.field_orders);
+              const settings = view.get(YjsDatabaseKey.field_settings);
 
-          if (!fields || !fieldOrders || !fieldSettings) {
-            throw new Error(`Field not found`);
-          }
+              if (!order || !settings) return;
 
-          const field: YDatabaseField = createField(fieldType, fieldId);
+              const setting = new Y.Map() as YDatabaseFieldSetting;
 
-          fields.set(fieldId, field);
-          const setting = new Y.Map() as YDatabaseFieldSetting;
+              setting.set(YjsDatabaseKey.visibility, FieldVisibility.AlwaysShown);
+              setting.set(YjsDatabaseKey.wrap, DEFAULT_FIELD_WRAP);
+              settings.set(fieldId, setting);
 
-          setting.set(YjsDatabaseKey.visibility, FieldVisibility.AlwaysShown);
-          setting.set(YjsDatabaseKey.wrap, DEFAULT_FIELD_WRAP);
-          fieldSettings.set(fieldId, setting);
+              let index = order.length;
 
-          fieldOrders.push([
-            {
-              id: fieldId,
-            },
-          ]);
-        },
+              if (position && viewId === activeViewId) {
+                const anchor = order.toArray().findIndex(({ id }) => id === position.anchorId);
+
+                if (anchor !== -1) index = position.side === 'left' ? anchor : anchor + 1;
+              }
+
+              order.insert(index, [{ id: fieldId }]);
+            });
+          },
+        ],
         'newPropertyDispatch',
-        undefined,
         {
           type: fieldType === FieldType.Relation ? 'relation.create-field' : 'field.create',
           fieldId,
@@ -1994,102 +2001,22 @@ export function useNewPropertyDispatch() {
 
       return fieldId;
     },
-    [database, sharedRoot]
+    [activeViewId, database, sharedRoot]
   );
+}
+
+function useInsertProperty(side: PropertyPosition['side']) {
+  const create = useNewPropertyDispatch();
+
+  return useCallback((anchorId: string) => create(FieldType.RichText, { anchorId, side }), [create, side]);
 }
 
 export function useAddPropertyLeftDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (fieldId: string) => {
-      const newId = nanoid(6);
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          const fields = database?.get(YjsDatabaseKey.fields);
-          const fieldOrders = view?.get(YjsDatabaseKey.field_orders);
-          const fieldSettings = view?.get(YjsDatabaseKey.field_settings);
-
-          if (!fields || !fieldOrders || !fieldSettings) {
-            throw new Error(`Field not found`);
-          }
-
-          const field: YDatabaseField = createField(FieldType.RichText, newId);
-
-          fields.set(newId, field);
-          const setting = new Y.Map() as YDatabaseFieldSetting;
-
-          setting.set(YjsDatabaseKey.visibility, FieldVisibility.AlwaysShown);
-          setting.set(YjsDatabaseKey.wrap, DEFAULT_FIELD_WRAP);
-          fieldSettings.set(newId, setting);
-
-          const index = fieldOrders.toArray().findIndex((field) => field.id === fieldId);
-
-          if (index !== -1) {
-            fieldOrders.insert(index, [
-              {
-                id: newId,
-              },
-            ]);
-          }
-        },
-        'addPropertyLeftDispatch'
-      );
-      return newId;
-    },
-    [database, sharedRoot]
-  );
+  return useInsertProperty('left');
 }
 
 export function useAddPropertyRightDispatch() {
-  const database = useDatabase();
-  const sharedRoot = useSharedRoot();
-
-  return useCallback(
-    (fieldId: string) => {
-      const newId = nanoid(6);
-
-      executeOperationWithAllViews(
-        sharedRoot,
-        database,
-        (view) => {
-          const fields = database?.get(YjsDatabaseKey.fields);
-          const fieldOrders = view?.get(YjsDatabaseKey.field_orders);
-          const fieldSettings = view?.get(YjsDatabaseKey.field_settings);
-
-          if (!fields || !fieldOrders || !fieldSettings) {
-            throw new Error(`Field not found`);
-          }
-
-          const field: YDatabaseField = createField(FieldType.RichText, newId);
-
-          fields.set(newId, field);
-          const setting = new Y.Map() as YDatabaseFieldSetting;
-
-          setting.set(YjsDatabaseKey.visibility, FieldVisibility.AlwaysShown);
-          setting.set(YjsDatabaseKey.wrap, DEFAULT_FIELD_WRAP);
-          fieldSettings.set(newId, setting);
-
-          const index = fieldOrders.toArray().findIndex((field) => field.id === fieldId);
-
-          if (index !== -1) {
-            fieldOrders.insert(index + 1, [
-              {
-                id: newId,
-              },
-            ]);
-          }
-        },
-        'addPropertyRightDispatch'
-      );
-      return newId;
-    },
-    [database, sharedRoot]
-  );
+  return useInsertProperty('right');
 }
 
 function executeOperationWithAllViews(
