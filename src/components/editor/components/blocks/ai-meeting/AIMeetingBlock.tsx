@@ -100,6 +100,7 @@ export const AIMeetingBlock = memo(
       const data = node.data ?? {};
       const { workspaceId, viewId } = useEditorContext();
       const containerRef = useRef<HTMLDivElement | null>(null);
+      const audioFileInput = useRef<HTMLInputElement>(null);
       const contentRef = useRef<HTMLDivElement | null>(null);
       const setRefs = useCallback(
         (element: HTMLDivElement | null) => {
@@ -387,6 +388,7 @@ export const AIMeetingBlock = memo(
       // Keep Web's notes-only generation in More, away from the primary
       // recording action. A calendar invite alone can already contain text.
       const notesOnly = activeTabKey === 'notes' && !hasTranscript && !hasSummary;
+      const canImportRecording = notesOnly && !isTemplate && canStartRecording && !importer.quotaExceeded;
       const showSummaryRegenerate = activeTabKey === 'summary' && activeCopyItem.hasContent;
       const summaryControl = !recording && !readOnly && regenerate.isAIEnabled && !importer.busy && !regenerate.isRegeneratingSummary && (hasSource || hasSummary) ? (
         <RegenerateMenu
@@ -575,6 +577,7 @@ export const AIMeetingBlock = memo(
                       recording={recording}
                       onCopy={handleCopy}
                       besideStart={startInToolbar}
+                      onUpload={canImportRecording ? () => audioFileInput.current?.click() : undefined}
                       onShareTab={canShareTab ? () => startWithTabRef.current?.() : undefined}
                       notesSummary={notesOnly ? summaryControl : null}
                     />
@@ -615,6 +618,7 @@ export const AIMeetingBlock = memo(
               />
             )}
             <AIMeetingImportActions
+              fileInputRef={audioFileInput}
               onNewMeeting={offerNewMeeting
                 ? () => CustomEditor.setBlockData(editor, node.blockId, { show_notes_directly: true })
                 : undefined}

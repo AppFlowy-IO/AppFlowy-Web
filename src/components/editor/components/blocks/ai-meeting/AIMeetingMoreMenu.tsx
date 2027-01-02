@@ -18,6 +18,7 @@ interface AIMeetingMoreMenuProps {
   besideStart: boolean;
   notesSummary?: ReactNode;
   onShareTab?: () => void;
+  onUpload?: () => void;
 }
 
 export const AIMeetingMoreMenu = memo(({
@@ -27,6 +28,7 @@ export const AIMeetingMoreMenu = memo(({
   besideStart,
   notesSummary,
   onShareTab,
+  onUpload,
 }: AIMeetingMoreMenuProps) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -79,6 +81,19 @@ export const AIMeetingMoreMenu = memo(({
             {t(activeCopyItem.labelKey)}
           </Button>
         </MeetingActionHint>
+        {onUpload && (
+          <Button
+            type='button'
+            variant='ghost'
+            className='w-full justify-start'
+            onClick={() => {
+              onUpload();
+              setOpen(false);
+            }}
+          >
+            {t('document.aiMeeting.import.upload')}
+          </Button>
+        )}
         {notesSummary}
       </PopoverContent>
     </Popover>

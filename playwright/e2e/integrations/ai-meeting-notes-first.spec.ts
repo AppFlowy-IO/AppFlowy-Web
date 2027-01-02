@@ -167,6 +167,7 @@ test('notes-only generation stays accessible from More without adding a tab', as
 
   await more.press('Enter');
   await expect(menu.getByRole('button', { name: 'Copy notes' })).toBeEnabled();
+  await expect(menu.getByRole('button', { name: 'Transcribe audio file' })).toBeEnabled();
   await expect(menu.getByRole('button', { name: 'Generate summary' })).toBeEnabled();
   await menu.getByRole('button', { name: 'Summary options' }).click();
   await expect(page.getByRole('menu', { name: 'Summary options' })).toBeVisible();
@@ -181,6 +182,7 @@ test('notes-only generation stays accessible from More without adding a tab', as
   await more.click();
   await expect(menu.getByRole('button', { name: 'Copy notes' })).toBeEnabled();
   await expect(menu.getByRole('button', { name: 'Generate summary' })).toHaveCount(0);
+  await expect(menu.getByRole('button', { name: 'Transcribe audio file' })).toHaveCount(0);
   await expect(block.getByRole('button', { name: 'Start transcribing' })).toHaveCount(0);
 });
 
