@@ -180,12 +180,16 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
         >
           <div
             style={{
+              display: 'flow-root',
               height: gridContentHeight,
               position: 'relative',
               opacity: isReady ? 1 : 0, // Hide content until parent offset is stable to prevent scroll jumps
             }}
           >
-            {rowItems.map((row) => {
+            {rowItems.map((row, itemIndex) => {
+              // Let adjacent rows move together as text wraps, before ResizeObserver
+              // updates the virtual sizes. Only unmounted ranges need a spacer.
+              const previousEnd = rowItems[itemIndex - 1]?.end ?? virtualizer.options.scrollMargin;
               const rowData = data[row.index];
               const rowId = rowData.rowId;
               const isPlaceholderRow = rowData.type === RenderRowType.PlaceholderRow;
@@ -204,15 +208,11 @@ function GridVirtualizer({ columns }: { columns: RenderColumn[] }) {
                   ref={virtualizer.measureElement}
                   className={isPinnedHeader ? 'bg-dash-card-bg' : undefined}
                   style={{
-                    position: isPinnedHeader ? 'sticky' : 'absolute',
+                    position: isPinnedHeader ? 'sticky' : 'relative',
                     top: 0,
-                    left: isPinnedHeader ? undefined : 0,
-                    width: isPinnedHeader ? totalSize : undefined,
-                    transform: isPinnedHeader
-                      ? undefined
-                      : `translateY(${row.start - virtualizer.options.scrollMargin}px)`,
+                    width: isPlaceholderRow ? undefined : totalSize,
+                    marginTop: row.start - previousEnd,
                     display: 'flex',
-                    right: isPlaceholderRow ? 0 : undefined,
                     pointerEvents: isPlaceholderRow ? 'none' : undefined,
                     zIndex: isPinnedHeader ? 2 : rowData.type === RenderRowType.NewRow ? 1 : undefined,
                   }}
