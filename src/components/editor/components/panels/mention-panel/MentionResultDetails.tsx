@@ -1,7 +1,6 @@
 /**
  * The editor @ picker's result rendering for the item details (MEN-WEB-13, `mentionItemDetails.ts`):
- * the avatar of a person result, whether the item details are on or off, and, while they are on, the
- * leading icon and the label with its breadcrumb and reason chip.
+ * avatars and result labels, plus the optional leading icon and reason chip.
  */
 import { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -119,26 +118,44 @@ function MentionResultReasonChip({ chip, nowMs }: { chip: MentionReasonChip; now
   );
 }
 
-/**
- * The label of a result with the item details on: the title; under it the breadcrumb of a page,
- * database or row, or the subtitle of anything else (a person's address, unless `hideAddress`); and
- * at the end of the row its reason chip, if any.
- */
-export function MentionResultDetailsLabel({
+/** Complete paths disambiguate same-named destinations even when richer details are off. */
+export function MentionResultLabel({
   item,
   navKey,
   title,
   details,
+  ambiguousTitle,
   hideAddress = false,
 }: {
   item: MentionSearchResultItem;
   navKey: string;
   title: string;
-  details: MentionItemDetails;
+  details?: MentionItemDetails;
+  ambiguousTitle: boolean;
   hideAddress?: boolean;
 }) {
   const pageLike = isMentionPageLikeKind(item.kind);
-  const secondary = pageLike ? mentionItemBreadcrumb(item) : hideAddress ? undefined : item.subtitle;
+  let secondary = hideAddress ? undefined : item.subtitle;
+
+  if (pageLike) secondary = details || ambiguousTitle ? mentionItemBreadcrumb(item) : undefined;
+
+  const label = (
+    <span className={'flex min-w-0 flex-col items-start ' + (details ? 'flex-1' : 'max-w-[280px]')}>
+      <span className={'max-w-full truncate'}>{title}</span>
+      {secondary && (
+        <span
+          data-testid={pageLike ? 'mention-breadcrumb' : undefined}
+          title={pageLike ? secondary : undefined}
+          className={'max-w-full truncate text-xs text-text-secondary'}
+        >
+          {secondary}
+        </span>
+      )}
+    </span>
+  );
+
+  if (!details) return label;
+
   const view = pageLike ? mentionItemLocalView(details.snapshot, item, navKey) : undefined;
   const personId = mentionItemPersonId(item);
   const nowMs = Date.now();
@@ -154,18 +171,7 @@ export function MentionResultDetailsLabel({
 
   return (
     <span className={'flex min-w-0 flex-1 items-center gap-2'}>
-      <span className={'flex min-w-0 flex-1 flex-col items-start'}>
-        <span className={'max-w-full truncate'}>{title}</span>
-        {secondary && (
-          <span
-            data-testid={pageLike ? 'mention-breadcrumb' : undefined}
-            title={pageLike ? secondary : undefined}
-            className={'max-w-full truncate text-xs text-text-secondary'}
-          >
-            {secondary}
-          </span>
-        )}
-      </span>
+      {label}
       {chip && <MentionResultReasonChip chip={chip} nowMs={nowMs} />}
     </span>
   );

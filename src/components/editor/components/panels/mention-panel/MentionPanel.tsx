@@ -70,7 +70,7 @@ import {
   readMentionSuggestedEnabled,
   withMentionClientFeatures,
 } from './mentionClientFeatures';
-import { MentionItemDetails, readMentionItemDetailsEnabled } from './mentionItemDetails';
+import { ambiguousMentionTitles, MentionItemDetails, readMentionItemDetailsEnabled } from './mentionItemDetails';
 import {
   buildMentionLocalLane,
   getMentionSessionPersonPicks,
@@ -113,7 +113,7 @@ import {
   withProvisionalItems,
 } from './mentionProvisional';
 import { mentionRequestLane, MentionRequestLanes } from './mentionRequestLanes';
-import { MentionPersonAvatar, MentionResultDetailsIcon, MentionResultDetailsLabel } from './MentionResultDetails';
+import { MentionPersonAvatar, MentionResultDetailsIcon, MentionResultLabel } from './MentionResultDetails';
 import {
   ensureMentionSearchCacheScope,
   getCachedMentionSearch,
@@ -459,6 +459,7 @@ function MentionResultButton({
   index,
   selected,
   fresh,
+  ambiguousTitle,
   details,
   hidePersonAddress = false,
   compact,
@@ -470,6 +471,7 @@ function MentionResultButton({
   selected: boolean;
   /** Only the local lane lists it, and this tab created or renamed it in the last 15 minutes. */
   fresh?: boolean;
+  ambiguousTitle: boolean;
   /** Breadcrumb, avatar, icon and chip (MEN-WEB-13); unset while the item details are off. */
   details?: MentionItemDetails;
   /** Shows a person by name alone, never by their e-mail address. */
@@ -480,13 +482,6 @@ function MentionResultButton({
   const { t } = useTranslation();
   const { item } = result;
   const hidesAddress = hidePersonAddress && item.kind === MentionTargetKind.Person;
-  const subtitle =
-    hidesAddress ||
-    item.kind === MentionTargetKind.Page ||
-    item.kind === MentionTargetKind.Database ||
-    item.kind === MentionTargetKind.DatabaseRow
-      ? undefined
-      : item.subtitle;
   // A person whose name is blank is titled by their address, which is then no name at all.
   const title = hidesAddress
     ? mentionPersonName(item.title, item.subtitle) || t('signIn.anonymous')
@@ -514,20 +509,14 @@ function MentionResultButton({
       } ${selected ? 'bg-fill-content-hover' : ''}`}
       onClick={onClick}
     >
-      {details ? (
-        <MentionResultDetailsLabel
-          item={item}
-          navKey={result.navKey}
-          title={title}
-          details={details}
-          hideAddress={hidesAddress}
-        />
-      ) : (
-        <span className={'flex min-w-0 flex-col items-start'}>
-          <span className={'max-w-[280px] truncate'}>{title}</span>
-          {subtitle && <span className={'max-w-[280px] truncate text-xs text-text-secondary'}>{subtitle}</span>}
-        </span>
-      )}
+      <MentionResultLabel
+        item={item}
+        navKey={result.navKey}
+        title={title}
+        details={details}
+        ambiguousTitle={ambiguousTitle}
+        hideAddress={hidesAddress}
+      />
     </Button>
   );
 }
@@ -1992,6 +1981,11 @@ export function MentionPanel({
       ),
     [hasMentionSearchQuery, pickerMentionSections]
   );
+  const ambiguousTitles = useMemo(
+    () => (itemDetails ? undefined : ambiguousMentionTitles(rawMentionSearchResults)),
+    [itemDetails, rawMentionSearchResults]
+  );
+
   // The local fallback offers to create a page once its pages loaded, typed or not, as before. With
   // the sections switch, a typed query offers it from a server's answer too (MEN-WEB-12), unless
   // the skeleton stands in for the results.
@@ -2575,6 +2569,7 @@ export function MentionPanel({
                         index={index}
                         selected={selected}
                         fresh={mentionV2View?.freshKeys?.has(option.navKey)}
+                        ambiguousTitle={ambiguousTitles?.has(option.result.item.title.trim()) ?? false}
                         details={itemDetailsView}
                         hidePersonAddress={hidePersonAddresses}
                         compact={compact}
