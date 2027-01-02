@@ -21,17 +21,23 @@ const config = {
   categoryFieldId: null,
 };
 
-function fixture() {
+function fixture(extraFields: [string, FieldType][] = []) {
   const doc = new Y.Doc({ guid: 'db' }) as YDoc;
   const row = new Y.Doc() as YDoc;
-  const fields = new Y.Map();
+  const fields = new Y.Map<Y.Map<unknown>>();
   const views = new Y.Map();
   const database = new Y.Map();
 
-  for (const id of ['name', 'prompt']) {
+  const schema: [string, FieldType][] = [
+    ['name', FieldType.RichText],
+    ['prompt', FieldType.RichText],
+    ...extraFields,
+  ];
+
+  for (const [id, type] of schema) {
     const field = new Y.Map();
 
-    field.set(K.type, FieldType.RichText);
+    field.set(K.type, type);
     field.set(K.name, id);
     field.set(K.is_primary, id === 'name');
     fields.set(id, field);
@@ -80,12 +86,38 @@ function fixture() {
   const load = async (databaseViewId = 'folder') =>
     (await result.current.loadDatabasePrompts({ ...config, databaseViewId })).rawDatabasePrompts;
 
-  return { load, createRow, hydrate, loadMeta, row, loadView, result, rerender };
+  return { load, createRow, hydrate, loadMeta, row, loadView, result, rerender, fields };
 }
 
 describe('custom prompts from a database', () => {
   beforeEach(() => {
     mockWorkspaceId = 'workspace';
+  });
+
+  it.each([FieldType.SingleSelect, FieldType.MultiSelect, FieldType.RichText])(
+    'maps the Category property of type %s in a prompt database',
+    async (type) => {
+      const { result } = fixture([['Category', type]]);
+      const { config: mapping } = await result.current.testDatabasePromptConfig('folder');
+
+      expect(mapping).toMatchObject({ titleFieldId: 'name', contentFieldId: 'prompt', categoryFieldId: 'Category' });
+    }
+  );
+
+  it('prefers the named Content field and keeps the other mappings distinct', async () => {
+    const { result } = fixture([['Content', FieldType.RichText], ['Example', FieldType.RichText]]);
+    const { config: mapping } = await result.current.testDatabasePromptConfig('folder');
+
+    expect(mapping).toMatchObject({ contentFieldId: 'Content', exampleFieldId: 'Example', categoryFieldId: null });
+  });
+
+  it('does not reuse the fallback content field for Category', async () => {
+    const { result, fields } = fixture();
+
+    fields.get('prompt')?.set(K.name, 'Category');
+    const { config: mapping } = await result.current.testDatabasePromptConfig('folder');
+
+    expect(mapping).toMatchObject({ contentFieldId: 'prompt', categoryFieldId: null });
   });
 
   it('uses the inline row order when the picker saves a database container', async () => {

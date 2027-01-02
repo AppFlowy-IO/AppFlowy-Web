@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AiPrompt } from '@/components/chat/types/prompt';
@@ -17,50 +16,38 @@ export function PromptCard({
 }) {
   const { t } = useTranslation();
 
-  const [isHovered, setIsHovered] = useState(false);
-  const [isUsePromptHovered, setIsUsePromptHovered] = useState(false);
-
   return (
     <div
-      onMouseEnter={() => {
-        setIsHovered(true);
-        onPreview();
-      }}
-      onMouseLeave={() => {
-        setIsHovered(false);
-      }}
+      role='group'
+      aria-label={prompt.name}
+      onMouseEnter={onPreview}
       className={cn(
-        'relative rounded-[8px] border-[1.5px]',
+        'group/prompt flex shrink-0 items-start rounded-[8px] border-[1.5px]',
         isSelected ? 'border-border-theme-thick' : 'border-border-primary',
       )}
     >
-      <div
-        className='flex flex-col p-2 cursor-pointer'
+      <button
+        type='button'
+        className='flex min-w-0 flex-1 cursor-pointer flex-col p-2 text-start'
         onMouseDown={(e) => e.preventDefault()}
+        onFocus={onPreview}
         onClick={onPreview}
       >
         <span className='truncate text-sm text-text-primary'>
           {prompt.name}
         </span>
-        <span className='text-xs text-text-secondary line-clamp-2'>
+        <span className='line-clamp-2 text-xs text-text-secondary'>
           {prompt.content}
         </span>
-      </div>
-      {isHovered && (
-        <div
-          className={cn(
-            'absolute right-1.5 top-1.5 shadow-md rounded-[8px] border border-border-primary px-2 py-1.5 cursor-pointer text-sm text-text-primary',
-            isUsePromptHovered
-              ? 'bg-surface-primary-hover'
-              : 'bg-surface-primary',
-          )}
-          onMouseEnter={() => setIsUsePromptHovered(true)}
-          onMouseLeave={() => setIsUsePromptHovered(false)}
-          onClick={onUsePrompt}
-        >
-          {t('chat.customPrompt.usePrompt')}
-        </div>
-      )}
+      </button>
+      {/* Keep the action in the layout so hovering never covers or reflows the preview. */}
+      <button
+        type='button'
+        className='me-1.5 mt-1.5 max-w-[50%] shrink-0 cursor-pointer break-words rounded-[8px] border border-border-primary bg-surface-primary px-2 py-1.5 text-sm text-text-primary opacity-0 shadow-md hover:bg-surface-primary-hover group-focus-within/prompt:opacity-100 group-hover/prompt:opacity-100 [@media(hover:none)]:opacity-100'
+        onClick={onUsePrompt}
+      >
+        {t('chat.customPrompt.usePrompt')}
+      </button>
     </div>
   );
 }

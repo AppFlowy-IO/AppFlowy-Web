@@ -4,7 +4,7 @@
  * is off by default until design signs off on the treatment and the picker has a shared image
  * cache ({@link MENTION_ITEM_DETAILS_DEFAULT}):
  *
- * - A muted breadcrumb under a page, database or row: the item's `path`, which servers since Cloud
+ * - A muted breadcrumb (also used for duplicate titles with details off) under a page, database or row: the item's `path`, which servers since Cloud
  *   0.17.6 send with `path_status`, shown only when that status is `complete`. A path Search left
  *   out (shed for load, or not resolved) shows nothing, and so does an item from an older server,
  *   which sends neither. The `subtitle` servers send for these items (the same path joined, or
@@ -35,6 +35,7 @@ import { mentionLocalPersonOfId, mentionLocalViewOfKey } from './mentionPickRank
 import { mentionDatabaseNavKey, mentionItemNavKey, mentionPageNavKey } from './mentionUtils';
 
 import type { MentionLocalSnapshot, MentionLocalView } from './mentionLocalIndex';
+import type { MentionPanelSearchResult } from './mentionUtils';
 
 /**
  * Whether a picker that opens now shows breadcrumbs, roster avatars, view icons and reason chips.
@@ -97,6 +98,23 @@ const PAGE_LIKE_KINDS: ReadonlySet<MentionTargetKind> = new Set([
 /** Whether `kind` is a page, a database or a row: the items that show a breadcrumb, not a subtitle. */
 export function isMentionPageLikeKind(kind: MentionTargetKind): boolean {
   return PAGE_LIKE_KINDS.has(kind);
+}
+
+/** A result repeated in two sections still names the same destination. */
+export function ambiguousMentionTitles(results: readonly MentionPanelSearchResult[]): Set<string> {
+  const firstDestination = new Map<string, string>();
+  const duplicates = new Set<string>();
+
+  for (const { item, navKey } of results) {
+    if (!isMentionPageLikeKind(item.kind)) continue;
+    const title = item.title.trim();
+    const first = firstDestination.get(title);
+
+    if (first === undefined) firstDestination.set(title, navKey);
+    else if (first !== navKey) duplicates.add(title);
+  }
+
+  return duplicates;
 }
 
 /**

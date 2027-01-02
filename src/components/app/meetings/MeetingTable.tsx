@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, type CSSProperties, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { MeetingDestination } from '@/application/integrations/meeting-settings';
@@ -46,7 +46,7 @@ interface Props extends ViewProps {
   groups: MeetingGroup[];
   sources: MeetingSource[];
   searching: boolean;
-  peek: (row: MeetingRecord) => Promise<void>;
+  peek: (row: MeetingRecord, order: MeetingRecord[]) => Promise<void>;
   trash: (row: MeetingRecord) => Promise<void>;
   openDatabase: (id: string) => void;
   onCreateDatabase?: () => void;
@@ -191,6 +191,32 @@ function Attendees({ names, width }: { names: string[]; width: number }) {
   );
 }
 
+const MeetingTimeContext = createContext(0);
+
+// Keep one clock for the entire table. Only the relative labels consume its
+// ticks, so the grid, menus and tooltip triggers keep their current render.
+function MeetingClock({ children }: { children: ReactNode }) {
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return <MeetingTimeContext.Provider value={now}>{children}</MeetingTimeContext.Provider>;
+}
+
+function MeetingTimestamp({ value, format, justNow }: {
+  value: number;
+  format: ReturnType<typeof meetingTimeFormatter>['label'];
+  justNow: string;
+}) {
+  const now = useContext(MeetingTimeContext);
+
+  return <>{format(value, now, justNow)}</>;
+}
+
 const rowStyle = { gridTemplateColumns: 'var(--meeting-columns)' };
 const { viewport, rows: rowOptions } = meetingGridOptions;
 const weight = (key: Field) => (key === 'title' ? 5 : 3);
@@ -200,7 +226,6 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
   const label = useFieldLabel();
   const locale = useAppLocale();
   const date = useMemo(() => meetingTimeFormatter(locale), [locale]);
-  const [now, setNow] = useState(Date.now);
   const [deleting, setDeleting] = useState<MeetingRecord>();
   const [limit, setLimit] = useState(pageSize);
   const [collapsed, setCollapsed] = useState(() => new Set<string>());
@@ -217,16 +242,10 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
     ...columns.map((key, i) => `var(--meeting-resize-${key}, ${widths[i]}px)`),
   ];
   const attendeeWidth = widths[columns.indexOf('attendees')];
-  const open = (row: MeetingRecord) => void peek(row).catch(() => notify.error(t('meetings.actionError')));
+  const order: MeetingRecord[] = [];
+  const open = (row: MeetingRecord) => void peek(row, order).catch(() => notify.error(t('meetings.actionError')));
   const folded = (id: string) => !searching && collapsed.has(id);
-  let remaining = limit;
   const count = groups.reduce((total, group) => total + (folded(group.id) ? 0 : group.rows.length), 0);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-
-    return () => window.clearInterval(timer);
-  }, []);
 
   // All groups inherit the same preview. The handle clears it on commit,
   // cancellation and unmount, without rerendering cells on pointer movement.
@@ -284,7 +303,7 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
           <Tooltip>
             <TooltipTrigger asChild>
               <time className={`truncate ${rowFocus}`} tabIndex={0} dateTime={new Date(value).toISOString()}>
-                {date.label(value, now, t('time.justNow'))}
+                <MeetingTimestamp value={value} format={date.label} justNow={t('time.justNow')} />
               </time>
             </TooltipTrigger>
             <TooltipContent sideOffset={4}>{date.exact(value)}</TooltipContent>
@@ -296,7 +315,7 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
   }
 
   return (
-    <>
+    <MeetingClock>
       <div
         ref={container}
         className='appflowy-scroller max-h-[max(180px,72vh)] overflow-auto'
@@ -315,13 +334,14 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
             {groups.map(({ id, label: groupLabel, rows }) => {
               // An insert can fill the page just before a collapsed group.
               // Keep its heading reachable when there is no Show more button.
+              const remaining = limit - order.length;
               const atLimit = remaining === 0;
 
               if (atLimit && count > limit) return null;
               const collapsedGroup = folded(id);
               const visible = collapsedGroup ? [] : rows.slice(0, remaining);
 
-              remaining -= visible.length;
+              order.push(...visible);
               return (
                 <div key={id}>
                   {groupLabel && (
@@ -438,6 +458,6 @@ export function MeetingTable({ groups, sources, searching, snapshot, update, pee
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </>
+    </MeetingClock>
   );
 }

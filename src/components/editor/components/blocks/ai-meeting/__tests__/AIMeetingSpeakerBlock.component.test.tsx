@@ -88,3 +88,31 @@ it('shares one roster and keeps unrelated turns stable across editor changes and
   rerender(view({ A: { name: 'Jane' } }));
   expect(screen.getAllByRole('button', { name: /renameSpeaker Jane/ })).toHaveLength(12);
 });
+
+it('keeps the roster scroll separate from the transcript and cancels the draft on Escape', () => {
+  mockRoster.mockReturnValue({
+    users: Array.from({ length: 6 }, (_, id) => ({
+      person_id: String(id),
+      name: `Member ${id}`,
+      email: `member${id}@example.com`,
+    })),
+  });
+  const { read } = fixture();
+
+  fireEvent.click(screen.getByRole('button', { name: /renameSpeaker Annie/ }));
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Member' } });
+  const matches = screen.getAllByRole('button', { name: /Member/ });
+
+  expect(matches).toHaveLength(6);
+  const list = matches[0].parentElement!;
+
+  expect(list.classList.contains('overflow-y-auto')).toBe(true);
+  expect(list.classList.contains('overscroll-contain')).toBe(true);
+  expect(list.contains(screen.getByRole('textbox'))).toBe(false);
+  expect(list.contains(screen.getByRole('button', { name: /allSegments/ }))).toBe(false);
+  expect(fireEvent.wheel(screen.getByTestId('popover-backdrop'), { deltaY: 600, cancelable: true })).toBe(false);
+
+  fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(parseSpeakerInfoMap(read()?.speaker_info_map)?.A).toEqual(person);
+});

@@ -509,14 +509,41 @@ function collectOutlineViewIds(views: View[], ids = new Set<string>()): Set<stri
   return ids;
 }
 
-function getOutlineMembershipChange(previousOutline: View[], nextOutline: View[]) {
-  const previousIds = collectOutlineViewIds(previousOutline);
-  const nextIds = collectOutlineViewIds(nextOutline);
+function getOutlineChanges(previousOutline: View[], nextOutline: View[]) {
+  const previous = buildViewIndex(previousOutline);
+  const next = buildViewIndex(nextOutline);
+  const addedIds: string[] = [];
+  const renamed = new Map<string, string>();
+
+  next.forEach((view, id) => {
+    const old = previous.get(id);
+
+    if (!old) addedIds.push(id);
+    else if (old.name !== view.name) renamed.set(id, view.name);
+  });
 
   return {
-    addedIds: Array.from(nextIds).filter((viewId) => !previousIds.has(viewId)),
-    removedIds: Array.from(previousIds).filter((viewId) => !nextIds.has(viewId)),
+    addedIds,
+    removedIds: Array.from(previous.keys()).filter((id) => !next.has(id)),
+    renamed,
   };
+}
+
+// Only the favorites endpoint owns membership, pin state and ordering. A
+// collaborator's rename can arrive independently of that endpoint's refresh.
+function renameFavorites(favorites: View[] | undefined, names: ReadonlyMap<string, string>) {
+  if (!favorites?.length) return favorites;
+  let result = favorites;
+
+  favorites.forEach((favorite, index) => {
+    const name = names.get(favorite.view_id);
+
+    if (name === undefined || favorite.name === name) return;
+    if (result === favorites) result = favorites.slice();
+    result[index] = { ...favorite, name };
+  });
+
+  return result;
 }
 
 function createFolderViewFieldsFingerprint(view: View): string {
@@ -2546,7 +2573,11 @@ export function useWorkspaceData() {
       const previousOutline = stableOutlineRef.current;
 
       const mergedOutline = replaceOutlinePreservingChildren(reconcilePendingFolderViewUpdates(nextOutline, patchRid));
-      const { addedIds, removedIds } = getOutlineMembershipChange(previousOutline, mergedOutline);
+      const { addedIds, removedIds, renamed } = getOutlineChanges(previousOutline, mergedOutline);
+
+      if (renamed.size > 0) {
+        setFavoriteViews((views) => renameFavorites(views, renamed));
+      }
 
       // This is an accepted folder mutation diff, not an ordinary shallow root
       // snapshot. IDs that were materialized before the patch and are absent
@@ -2690,6 +2721,12 @@ export function useWorkspaceData() {
 
             eventEmitter?.emit(APP_EVENTS.VIEW_META_CHANGED, updatedView);
             nextOutline = updateViewInOutline(nextOutline, updatedView);
+            if (typeof updatedView.name === 'string' && updatedView.name !== previousView?.name) {
+              const renamed = new Map([[updatedView.view_id, updatedView.name]]);
+
+              setFavoriteViews((views) => renameFavorites(views, renamed));
+            }
+
             if (previousView?.is_favorite !== updatedView.is_favorite) {
               refreshRequestedFavoriteViewsInBackground(currentWorkspaceId);
             }

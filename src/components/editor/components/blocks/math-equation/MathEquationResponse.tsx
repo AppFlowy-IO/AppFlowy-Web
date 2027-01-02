@@ -1,4 +1,4 @@
-import { Fragment, memo, Suspense, useMemo } from 'react';
+import { Fragment, memo, useMemo } from 'react';
 
 import { BlockType } from '@/application/types';
 import { KatexMath } from '@/components/_shared/katex-math';
@@ -22,9 +22,7 @@ function InlineContent({ block }: { block: ParsedBlock }) {
     <>
       {parsedBlockToTextNodes(block).map((leaf, index) => {
         const content = leaf.formula ? (
-          <Suspense fallback={leaf.formula}>
-            <KatexMath latex={leaf.formula} isInline />
-          </Suspense>
+          <KatexMath latex={leaf.formula} isInline />
         ) : (
           leaf.text
         );
@@ -98,9 +96,7 @@ function ResponseBlock({ block }: { block: ParsedBlock }) {
 
       return (
         <div className='equation-response-math'>
-          <Suspense fallback={latex}>
-            <KatexMath latex={latex} />
-          </Suspense>
+          <KatexMath latex={latex} />
         </div>
       );
     }

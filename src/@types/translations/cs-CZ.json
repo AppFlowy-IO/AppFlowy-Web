@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "K této otázce nebyla uložena žádná odpověď.",
+    "retryAnswer": "Zkusit odpovědět znovu"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Já",
   "welcomeText": "Vítej",
@@ -606,6 +610,22 @@
       "selectProperty": "Vyberte vlastnost"
     },
     "conditionalColor": {
+      "addCondition": "Přidat podmínku",
+      "addGroup": "Přidat skupinu",
+      "removeCondition": "Odebrat podmínku",
+      "removeGroup": "Odebrat skupinu",
+      "all": "Splnit všechny (A)",
+      "any": "Splnit alespoň jednu (NEBO)",
+      "and": "A",
+      "or": "NEBO",
+      "duplicateRule": "Duplikovat pravidlo",
+      "requiresPro": "Vyžaduje tarif Pro",
+      "proHint": "V tarifu Pro můžete podmínky kombinovat pomocí operátorů A a NEBO.",
+      "locked": "Chcete-li toto pravidlo upravit nebo duplikovat, přejděte na tarif Pro.",
+      "askOwner": "Chcete-li kombinovat podmínky, požádejte vlastníka pracovního prostoru o přechod na tarif Pro.",
+      "checkFailed": "Přístup se nepodařilo ověřit. Zkusit znovu",
+      "conditionLimit": "Toto pravidlo dosáhlo limitu. Odeberte podmínku nebo snižte počet úrovní vnořených skupin.",
+      "checking": "Ověřování přístupu…",
       "name": "Podmíněná barva",
       "empty": "Barevně zvýrazněte řádky, které splňují podmínku, například úkoly po termínu.",
       "order": "Pokud řádek vyhovuje více pravidlům, platí to, které je nejvýš.",

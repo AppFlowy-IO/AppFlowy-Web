@@ -129,6 +129,10 @@ jest.mock('@/application/services/js-services/http', () => ({
   getAxiosInstance: () => ({}),
 }));
 
+jest.mock('@/utils/errors', () => ({
+  getErrorMessage: () => 'AI is unavailable',
+}));
+
 jest.mock('@/components/_shared/notify', () => ({
   notify: { error: jest.fn() },
 }));
@@ -201,7 +205,7 @@ describe('workspace search', () => {
       is_private: false,
     });
     mockFetchCompleteView.mockResolvedValue(space);
-    mockAddPage.mockResolvedValue({ view_id: 'chat-id' });
+    mockAddPage.mockReset().mockResolvedValue({ view_id: 'chat-id' });
     mockUpdateChatSettings.mockResolvedValue(undefined);
     mockToView.mockResolvedValue(undefined);
     mockChatRequest.mockImplementation((_workspaceId: string, chatId: string) =>
@@ -362,6 +366,49 @@ describe('workspace search', () => {
     } finally {
       document.removeEventListener('keydown', listener);
     }
+  });
+
+  it('keeps a failed Ask AI request in the dialog and lets the user retry', async () => {
+    mockAddPage.mockRejectedValueOnce(new Error('Service unavailable'));
+    render(<Search />);
+
+    fireEvent.click(screen.getByText('button.search'));
+    fireEvent.change(screen.getByLabelText('search-input'), { target: { value: 'launch' } });
+    fireEvent.click(await screen.findByText('Ask AI'));
+
+    const dialog = within(screen.getByRole('dialog'));
+
+    expect((await dialog.findByRole('alert')).textContent).toBe('AI is unavailable');
+    expect(mockToView).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByText('Ask AI'));
+    expect(dialog.queryByRole('alert')).toBeNull();
+    await waitFor(() => expect(mockToView).toHaveBeenCalledWith('chat-id'));
+  });
+
+  it('clears the failure on edit and ignores a late failure for an earlier query', async () => {
+    let reject!: (reason: Error) => void;
+
+    mockGetViewNavigation.mockResolvedValueOnce({ children: [] });
+    mockAddPage.mockReturnValueOnce(
+      new Promise((_, rejectRequest) => {
+        reject = rejectRequest;
+      })
+    );
+    render(<Search />);
+    fireEvent.click(screen.getByText('button.search'));
+    const input = screen.getByLabelText('search-input');
+
+    fireEvent.change(input, { target: { value: 'first' } });
+    fireEvent.click(await screen.findByText('Ask AI'));
+    expect((await screen.findByRole('alert')).textContent).toBe('Unable to create an AI chat here');
+
+    fireEvent.change(input, { target: { value: 'second' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.click(screen.getByText('Ask AI'));
+    await waitFor(() => expect(mockAddPage).toHaveBeenCalledTimes(1));
+    fireEvent.change(input, { target: { value: 'third' } });
+    await act(async () => reject(new Error('Service unavailable')));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('uses authoritative navigation and persists row ownership before navigating', async () => {

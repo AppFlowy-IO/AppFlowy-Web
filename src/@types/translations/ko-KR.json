@@ -213,6 +213,8 @@
   "newCalendarText": "새 캘린더",
   "newBoardText": "새 보드",
   "chat": {
+    "noSavedAnswer": "이 질문에 저장된 답변이 없습니다.",
+    "retryAnswer": "답변 다시 시도",
     "newChat": "AI 채팅",
     "inputMessageHint": "AppFlowy AI에게 물어보세요",
     "inputLocalAIMessageHint": "@:appName 로컬 AI에게 물어보세요",
@@ -503,7 +505,55 @@
       "instruction4": "가입을 완료했으면 아래 버튼을 누르세요:"
     }
   },
+  "meetings": {
+    "attendees": "참석자",
+    "createdTime": "만든 시간",
+    "title": "회의",
+    "newMeeting": "새 회의",
+    "upcoming": "예정된 일정",
+    "recent": "회의 노트",
+    "filedIn": "저장 위치",
+    "prepare": "회의 노트 만들기",
+    "join": "회의 참여",
+    "connect": "캘린더를 연결하면 예정된 회의를 확인하고 미리 회의 노트를 준비할 수 있습니다.",
+    "noUpcoming": "앞으로 7일 동안 예정된 회의가 없습니다.",
+    "refresh": "회의 새로고침",
+    "settings": "회의 노트 설정",
+    "calendarError": "일부 캘린더를 새로고침하지 못했습니다. 최신 회의를 확인하려면 다시 시도하세요.",
+    "noteError": "최근 회의 노트를 불러오지 못했습니다.",
+    "meetingNoteDatabase": "회의 노트",
+    "editedTime": "마지막 편집 시간",
+    "editedBy": "마지막으로 편집한 사람",
+    "createdBy": "만든 사람",
+    "visitedTime": "마지막 방문 시간",
+    "today": "오늘",
+    "yesterday": "어제",
+    "search": "회의 노트 검색",
+    "relative": "상대 날짜",
+    "month": "월",
+    "none": "없음",
+    "emptyValue": "비어 있음",
+    "sources": "회의 데이터베이스",
+    "allSources": "모든 회의 데이터베이스",
+    "openPrivate": "내 회의 열기",
+    "openDatabase": "회의 데이터베이스 열기",
+    "unavailableSource": "사용할 수 없는 데이터베이스",
+    "emptyNotes": "아직 회의 노트가 없습니다. 새 회의를 선택하거나 연결된 회의 데이터베이스에 행을 추가하세요.",
+    "setupError": "내 회의를 설정하지 못했습니다.",
+    "noResults": "일치하는 회의 노트가 없습니다.",
+    "syncError": "회의 데이터베이스와 보기 설정을 동기화하지 못했습니다.",
+    "trashError": "이 회의를 휴지통으로 옮기지 못했습니다.",
+    "moveToTrash": "휴지통으로 이동",
+    "moveToTrashPrompt": "이 회의와 회의 노트를 휴지통으로 이동할까요?",
+    "actionError": "이 회의를 열지 못했습니다. 새로고침한 후 다시 시도하세요.",
+    "linkFailed": "노트는 저장했지만 회의 바로가기를 업데이트하지 못했습니다.",
+    "savedWithoutOpening": "새 회의 노트를 저장했습니다. 노트를 전환하려면 열려 있는 행의 편집을 마치세요.",
+    "unavailable": "이 워크스페이스에서는 회의 기능을 사용할 수 없습니다."
+  },
   "settings": {
+    "connections": {
+      "menuLabel": "연결"
+    },
     "title": "설정",
     "popupMenuItem": {
       "settings": "설정",
@@ -1841,6 +1891,22 @@
       "filterModeTitle": "모드"
     },
     "conditionalColor": {
+      "addCondition": "조건 추가",
+      "addGroup": "조건 그룹 추가",
+      "removeCondition": "조건 삭제",
+      "removeGroup": "조건 그룹 삭제",
+      "all": "모든 조건 충족(그리고)",
+      "any": "하나 이상의 조건 충족(또는)",
+      "and": "그리고",
+      "or": "또는",
+      "duplicateRule": "규칙 복제",
+      "requiresPro": "Pro 필요",
+      "proHint": "Pro에서는 ‘그리고’와 ‘또는’으로 조건을 조합할 수 있습니다.",
+      "locked": "이 규칙을 편집하거나 복제하려면 Pro로 업그레이드하세요.",
+      "askOwner": "조건을 조합하려면 워크스페이스 소유자에게 Pro 업그레이드를 요청하세요.",
+      "checkFailed": "권한을 확인하지 못했습니다. 다시 시도",
+      "conditionLimit": "규칙 한도에 도달했습니다. 조건을 삭제하거나 그룹의 중첩 단계를 줄이세요.",
+      "checking": "권한 확인 중…",
       "name": "조건부 색상",
       "empty": "기한이 지난 작업처럼 조건에 맞는 행에 색상을 지정하세요.",
       "order": "한 행이 여러 규칙에 해당하면 맨 위에 있는 규칙이 적용됩니다.",
@@ -2395,6 +2461,13 @@
       "chooseFile": "파일 선택"
     },
     "aiMeeting": {
+      "copy": {
+        "awaitingTranscript": "첫 번째 구간이 저장되면 대화 기록을 복사할 수 있습니다."
+      },
+      "generate": {
+        "success": "요약이 생성되었습니다",
+        "failed": "요약을 생성하지 못했습니다"
+      },
       "openInAppFlowy": "AppFlowy에서 열기",
       "transcriptionOptions": "전사 옵션",
       "startInBrowser": "브라우저에서 시작",

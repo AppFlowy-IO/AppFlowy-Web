@@ -19,7 +19,7 @@ let mockMeetingEnabled: boolean | undefined = true;
 
 jest.mock('@/components/app/hooks/useServerInfo', () => ({
   ...jest.requireActual('@/components/app/hooks/useServerInfo'),
-  useServerInfoState: () => ({ info: { enable_meeting: mockMeetingEnabled } }),
+  useServerInfoState: () => ({ info: { enable_meeting: mockMeetingEnabled, enable_server_prompts: true } }),
 }));
 
 let mockIsTemplate = false;
@@ -69,7 +69,6 @@ jest.mock('../useAIMeetingRegenerate', () => ({
 }));
 jest.mock('../AIMeetingRecording', () => ({ AIMeetingRecording: (props: unknown) => mockRecording(props) }));
 jest.mock('../useAIMeetingClipboard', () => ({ useAIMeetingClipboard: () => ({ handleCopy: jest.fn() }) }));
-jest.mock('../AIMeetingMoreMenu', () => ({ AIMeetingMoreMenu: () => null }));
 jest.mock('../RegenerateMenu', () => ({
   RegenerateMenu: ({ action, isRegenerating, onRegenerate }: { action: string; isRegenerating: boolean; onRegenerate: () => void }) => (
     <button disabled={isRegenerating} onClick={onRegenerate}>{isRegenerating ? 'Generating' : action === 'generate' ? 'Generate summary' : 'Regenerate'}</button>
@@ -171,6 +170,23 @@ describe('Flutter transcript block integration', () => {
     expect(screen.getByRole('button', { name: 'Summary' }).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('lets Escape close the open section picker before the surrounding row', () => {
+    renderBlock(meeting({}, ['Summary text', 'Notes text', 'Transcript text']));
+    const onEscape = jest.fn();
+
+    document.addEventListener('keydown', onEscape);
+    try {
+      const option = screen.getByRole('option', { name: 'Notes' });
+
+      expect(fireEvent.keyDown(option, { key: 'Escape' })).toBe(true);
+      expect(onEscape).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole('combobox', { name: 'Meeting section' }), { key: 'Escape' });
+      expect(onEscape).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener('keydown', onEscape);
+    }
+  });
+
   it('dismisses the language banner in other open blocks in the same workspace', () => {
     renderBlock();
     renderBlock();
@@ -201,6 +217,31 @@ describe('Flutter transcript block integration', () => {
     expect(mockRecording).not.toHaveBeenCalled();
     expect((screen.getByRole('button', { name: translations.document.aiMeeting.import.upload })).disabled).toBe(true);
     expect((screen.getByRole('button', { name: translations.document.aiMeeting.import.pasteUrl })).disabled).toBe(true);
+  });
+
+  it('keeps upload below the same disabled controls while meeting preferences load', () => {
+    mockImporter.available = false;
+    const view = renderBlock();
+    const welcome = () => Array.from(view.container.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
+      '.ai-meeting-welcome button, .ai-meeting-welcome select'
+    ));
+    const controls = welcome();
+
+    expect(controls.map((control) => control.getAttribute('aria-label') || control.textContent)).toEqual([
+      'New AI meeting notes', 'Transcript language', 'Transcribe audio file', 'Paste YouTube URL',
+    ]);
+    expect(controls.every((control) => control.disabled)).toBe(true);
+    fireEvent.click(controls[0]);
+    expect(mockSetBlockData).not.toHaveBeenCalled();
+    expect(mockRecording).not.toHaveBeenCalled();
+
+    mockImporter.available = true;
+    view.rerender(<MemoryRouter><AIMeetingBlock node={meeting()}><div>Section contents</div></AIMeetingBlock></MemoryRouter>);
+    expect(welcome()).toHaveLength(controls.length);
+    welcome().forEach((control, index) => {
+      expect(control).toBe(controls[index]);
+      expect(control.disabled).toBe(false);
+    });
   });
 
   it('offers the Desktop new meeting action on the import screen without opening audio', () => {
@@ -238,6 +279,31 @@ describe('Flutter transcript block integration', () => {
     expect(screen.getByRole('status').textContent).toContain(translations.document.aiMeeting.recordingElsewhere);
     expect(screen.queryByRole('button', { name: 'Transcribe audio file' })).toBeNull();
     expect(mockRecording).not.toHaveBeenCalled();
+  });
+
+  it('explains when live transcript text can be copied before the first saved segment', () => {
+    renderBlock(meeting({ recording_state: 'recording', transcription_type: 'realtime', selected_tab_index: 1 }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+
+    const copy = screen.getByRole('button', { name: 'Copy transcript' });
+
+    expect(copy.disabled).toBe(true);
+    expect(screen.getByLabelText(translations.document.aiMeeting.copy.awaitingTranscript).contains(copy)).toBe(true);
+  });
+
+  it('allows copying a saved segment during a recording', () => {
+    renderBlock(meeting({ recording_state: 'recording', transcription_type: 'realtime', selected_tab_index: 1 }, ['', '', 'Saved words']));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(screen.getByRole('button', { name: 'Copy transcript' }).disabled).toBe(false);
+  });
+
+  it('keeps the empty message for notes during a recording', () => {
+    renderBlock(meeting({ recording_state: 'recording', transcription_type: 'realtime', selected_tab_index: 0 }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+
+    const copy = screen.getByRole('button', { name: 'Copy notes' });
+
+    expect(screen.getByLabelText(translations.document.aiMeeting.copy.noContent).contains(copy)).toBe(true);
   });
 
   it('persists a custom title on Enter and keeps an empty title as the placeholder', () => {

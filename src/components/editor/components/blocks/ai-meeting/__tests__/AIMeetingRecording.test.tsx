@@ -1,9 +1,10 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
 import { listMeetingBackups, MeetingCheckpoint } from '@/application/integrations/meeting-recovery';
 import { MeetingTranscription } from '@/application/integrations/meeting-transcription';
 import { getMeetingStreamingToken, reportMeetingDuration } from '@/application/services/js-services/http/meeting-api';
-import { SubscriptionInterval, SubscriptionPlan } from '@/application/types';
+import { Role, SubscriptionInterval, SubscriptionPlan } from '@/application/types';
+import { AuthInternalContext, AuthInternalContextType } from '@/components/app/contexts/AuthInternalContext';
 import { RowPeekHostContext } from '@/components/database/row-peek/RowPeekGuards';
 
 import { AIMeetingRecording } from '../AIMeetingRecording';
@@ -154,6 +155,92 @@ describe('AI meeting recording attempts', () => {
     });
   }
 
+  it('clears a competing note’s warning as soon as the current recording ends', async () => {
+    jest.mocked(listMeetingBackups).mockResolvedValue([]);
+    const workspaceId = `workspace-${workspaceSequence}`;
+
+    render(
+      <MeetingRecorderProvider workspaceId={workspaceId} userId='alice' enabled toView={jest.fn()}>
+        {recording()}
+        <AIMeetingRecording
+          workspaceId={workspaceId}
+          viewId='page'
+          blockId='second'
+          transcriptBlockId='second-transcript'
+          onFinished={jest.fn()}
+        />
+      </MeetingRecorderProvider>
+    );
+    await act(async () => {
+      fireEvent.click(screen.getAllByText('document.aiMeeting.startTranscribing')[0]);
+      await flush();
+    });
+    await start();
+    expect(screen.getByRole('alert').textContent).toBe('document.aiMeeting.recordingErrors.alreadyRecording');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    await stop();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByText('document.aiMeeting.startTranscribing')).toHaveLength(2);
+  });
+
+  it('shows a floating Stop only while the inline button is clipped and releases the microphone from there', async () => {
+    jest.mocked(listMeetingBackups).mockResolvedValue([]);
+    const original = Object.getOwnPropertyDescriptor(window, 'IntersectionObserver');
+    const disconnect = jest.fn();
+    const observe = jest.fn();
+    let notify: IntersectionObserverCallback;
+
+    Object.defineProperty(window, 'IntersectionObserver', {
+      configurable: true,
+      value: class {
+        observe = observe;
+        disconnect = disconnect;
+        constructor(callback: IntersectionObserverCallback) {
+          notify = callback;
+        }
+      },
+    });
+
+    try {
+      render(
+        <MeetingRecorderProvider workspaceId={`workspace-${workspaceSequence}`} userId='alice' enabled toView={jest.fn()}>
+          {recording()}
+        </MeetingRecorderProvider>
+      );
+      await start();
+      const label = { name: 'document.aiMeeting.stopTranscribing' };
+      const inline = screen.getByRole('button', label);
+      const floating = () => screen.queryByRole('region', { name: 'document.aiMeeting.meetingSpace' });
+      const visible = (...ratios: number[]) => act(() => {
+        const entries = ratios.map((intersectionRatio) => ({
+          target: inline, isIntersecting: intersectionRatio > 0, intersectionRatio,
+        }));
+
+        notify(entries as IntersectionObserverEntry[], {} as IntersectionObserver);
+      });
+
+      expect(observe).toHaveBeenCalledWith(inline);
+      visible(1);
+      expect(floating()).toBeNull();
+      visible(0.8, 0.2);
+      expect(floating()).not.toBeNull();
+      visible(1);
+      expect(floating()).toBeNull();
+      visible(0);
+      expect(microphone.audio.stop).not.toHaveBeenCalled();
+      await act(async () => {
+        fireEvent.click(within(floating()!).getByRole('button', label));
+        await flush();
+      });
+      expect(microphone.audio.stop).toHaveBeenCalled();
+      expect(disconnect).toHaveBeenCalled();
+      expect(floating()).toBeNull();
+    } finally {
+      if (original) Object.defineProperty(window, 'IntersectionObserver', original);
+      else Reflect.deleteProperty(window, 'IntersectionObserver');
+    }
+  });
+
   it('keeps Stop available while an active row is hidden for a permission check', async () => {
     jest.mocked(listMeetingBackups).mockResolvedValue([]);
     const workspaceId = `workspace-${workspaceSequence}`;
@@ -244,6 +331,18 @@ describe('AI meeting recording attempts', () => {
       );
     }
 
+    expect(microphone.audio.stop).toHaveBeenCalled();
+  });
+
+  it('addresses the current Free workspace owner directly on recording exhaustion', async () => {
+    const auth = {
+      userWorkspaceInfo: { selectedWorkspace: { id: `workspace-${workspaceSequence}`, role: Role.Owner } },
+    } as AuthInternalContextType;
+
+    jest.mocked(getMeetingStreamingToken).mockRejectedValueOnce({ code: 1129 });
+    render(<AuthInternalContext.Provider value={auth}>{recording()}</AuthInternalContext.Provider>);
+    await start();
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('document.aiMeeting.import.limitFree'));
     expect(microphone.audio.stop).toHaveBeenCalled();
   });
 
@@ -389,6 +488,20 @@ describe('AI meeting recording attempts', () => {
     expect(mockMeetingData.pending_billing_duration).toBe(17);
     await stop();
     expect(microphone.audio.stop).toHaveBeenCalled();
+  });
+
+  it('shows permission guidance without a browser error code and allows a fresh attempt', async () => {
+    getUserMedia.mockRejectedValueOnce(new DOMException('Permission denied', 'NotAllowedError'));
+    mount();
+    await start();
+    expect(screen.getByRole('alert').textContent).toBe('document.aiMeeting.recordingFailed');
+    expect(getMeetingStreamingToken).not.toHaveBeenCalled();
+
+    await start();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('document.aiMeeting.recordingState.recording');
+    await stop();
+    expect(microphone.audio.stop).toHaveBeenCalledTimes(1);
   });
 
   it('still reports the current startup failure and permits retry', async () => {

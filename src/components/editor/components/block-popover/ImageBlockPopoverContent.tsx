@@ -4,7 +4,7 @@ import { useSlateStatic } from 'slate-react';
 
 import { YjsEditor } from '@/application/slate-yjs';
 import FileDropzone from '@/components/_shared/file-dropzone/FileDropzone';
-import { ALLOWED_IMAGE_EXTENSIONS, Unsplash } from '@/components/_shared/image-upload';
+import { Unsplash } from '@/components/_shared/image-upload';
 import { notify } from '@/components/_shared/notify';
 import { TabPanel, ViewTab, ViewTabs } from '@/components/_shared/tabs/ViewTabs';
 import { imageURL } from '@/components/editor/components/blocks/image/image-data';
@@ -13,6 +13,9 @@ import { reportImageUploadError } from '@/components/editor/components/blocks/im
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+
+// FileDropzone and native file inputs both require dotted extensions.
+const imageExtensions = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
 
 export default function ImageBlockPopoverContent({ blockId, onClose }: { blockId: string; onClose: () => void }) {
   const editor = useSlateStatic() as YjsEditor;
@@ -66,7 +69,7 @@ export default function ImageBlockPopoverContent({ blockId, onClose }: { blockId
       files.some(
         (file) =>
           !file.type.startsWith('image/') &&
-          !ALLOWED_IMAGE_EXTENSIONS.some((extension) => file.name.toLowerCase().endsWith(extension))
+          !imageExtensions.some((extension) => file.name.toLowerCase().endsWith(extension))
       )
     ) {
       notify.error(t('document.plugins.file.noImages'));
@@ -148,7 +151,7 @@ export default function ImageBlockPopoverContent({ blockId, onClose }: { blockId
         <div className='image-upload-dropzone p-5'>
           <FileDropzone
             multiple
-            accept={ALLOWED_IMAGE_EXTENSIONS.join(',')}
+            accept={imageExtensions.join(',')}
             loading={busy}
             onChange={(files) => void upload(files)}
             buttonClassName='!h-[min(264px,calc(100dvh-120px))] !min-h-16 !border-2 !border-dashed !outline-none !px-8'

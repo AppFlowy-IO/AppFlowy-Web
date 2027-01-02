@@ -27,7 +27,6 @@ import { PDFUploadLimitDialog } from '../pdf/PDFUploadLimitDialog';
 import { AUDIO_ACTION_EVENT, AudioAction } from './audio-actions';
 import { audioName } from './audio-data';
 import { retryAudioUpload, writableAudio } from './audio-upload';
-import { useAudioUploadAccount } from './audio-upload-ownership';
 import { clearAudioUploadError, useAudioUploadError, useAudioUploading } from './audio-upload-state';
 import { AudioBlockMenu } from './AudioBlockMenu';
 import { AudioIcon } from './AudioIcons';
@@ -47,7 +46,6 @@ export const AudioBlock = memo(
     const picker = usePopoverContext();
     const owner = useAuthenticatedUserIdOptional();
 
-    useAudioUploadAccount(editor, owner);
 
     const source = resolveFileUrl(data.url || '', workspaceId, viewId);
     const uploading = useAudioUploading(editor, blockId);

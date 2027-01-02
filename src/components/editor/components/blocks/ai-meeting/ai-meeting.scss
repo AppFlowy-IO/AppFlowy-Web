@@ -41,6 +41,28 @@
 
   .ai-meeting-tab-picker {
     display: none;
+
+    // Keep the native select for keyboard and assistive technology. Where
+    // supported, paint its options in the browser's top layer above the peek.
+    @supports (appearance: base-select) {
+      select,
+      select::picker(select) {
+        appearance: base-select;
+      }
+
+      select::picker(select) {
+        @apply min-w-36 rounded-400 border border-border-primary bg-surface-primary p-1 text-sm text-text-primary shadow-menu;
+      }
+
+      option {
+        @apply min-h-8 cursor-pointer rounded-300 px-2 py-1.5;
+
+        &:hover,
+        &:focus-visible {
+          @apply bg-fill-content-hover;
+        }
+      }
+    }
   }
 
   .ai-meeting-tabs[data-compact="true"] {

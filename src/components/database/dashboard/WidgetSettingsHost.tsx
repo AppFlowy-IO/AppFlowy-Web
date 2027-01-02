@@ -1,4 +1,4 @@
-import { ComponentType, ReactNode, useCallback, useEffect, useState } from 'react';
+import { ComponentType, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -18,6 +18,7 @@ import { ReactComponent as CloseIcon } from '@/assets/icons/close.svg';
 import { ReactComponent as DatabaseIcon } from '@/assets/icons/database.svg';
 import { ReactComponent as FilterIcon } from '@/assets/icons/filter.svg';
 import { ReactComponent as SortIcon } from '@/assets/icons/sort.svg';
+import { keepSubmenuOpenOnPointerLeave } from '@/components/database/components/settings/keepSubmenuOpenOnPointerLeave';
 import { BoardSettingsItems } from '@/components/database/components/settings/BoardSettings';
 import { CalendarSettingsItems } from '@/components/database/components/settings/CalendarSettings';
 import { ChartSettingsItems } from '@/components/database/components/settings/ChartSettings';
@@ -101,9 +102,15 @@ function ConditionsRow({
   trailing: ReactNode;
   children: ReactNode;
 }) {
+  const content = useRef<HTMLDivElement>(null);
+
   return (
     <DropdownMenuSub>
-      <DropdownMenuSubTrigger data-parity-id='dash-widget-settings-row' data-testid={testId}>
+      <DropdownMenuSubTrigger
+        data-parity-id='dash-widget-settings-row'
+        data-testid={testId}
+        onPointerLeave={keepSubmenuOpenOnPointerLeave(content)}
+      >
         {icon}
         <span className='flex-1 truncate' data-parity-id='dash-widget-settings-row__label'>
           {label}
@@ -116,7 +123,7 @@ function ConditionsRow({
         </span>
       </DropdownMenuSubTrigger>
       <DropdownMenuPortal>
-        <DropdownMenuSubContent className={cn(DASHBOARD_OVERLAY_CLASS, 'p-2')} style={SUBMENU_SIZE_STYLE}>
+        <DropdownMenuSubContent ref={content} className={cn(DASHBOARD_OVERLAY_CLASS, 'p-2')} style={SUBMENU_SIZE_STYLE}>
           {children}
         </DropdownMenuSubContent>
       </DropdownMenuPortal>

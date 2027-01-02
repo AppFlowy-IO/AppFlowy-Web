@@ -425,6 +425,43 @@ describe('select option sort tests', () => {
     })
   );
 
+  function optionSort(type: FieldType, cells: (string | undefined)[]) {
+    const id = 'options';
+    const rows = cells.map((_, index) => ({ id: 'T' + (index + 1), height: 0 }));
+    const docs = Object.fromEntries(
+      rows.map((row, i) => {
+        const value = cells[i];
+
+        return [row.id, createRowDoc(row.id, databaseId, value === undefined ? {} : { [id]: createCell(type, value) })];
+      })
+    );
+    const schema = new Map() as unknown as YDatabaseFields;
+
+    return (names: string[], condition = SortCondition.Ascending) => {
+      const options = names.map((name) => ({ name, id: name.toLowerCase(), color: 0 }));
+
+      schema.set(id, createField(id, type, { options, disable_color: false }));
+      return sortBy(rows, createSorts([{ fieldId: id, condition }]), schema, docs).map((row) => row.id);
+    };
+  }
+
+  it('uses the configured priority order after a reorder, keeping unassigned rows last', () => {
+    const sorted = optionSort(FieldType.SingleSelect, ['low', 'high', undefined, 'medium', 'high', '', 'removed']);
+    const priority = ['High', 'Medium', 'Low'];
+
+    expect(sorted(priority)).toEqual(['T2', 'T5', 'T4', 'T1', 'T3', 'T6', 'T7']);
+    expect(sorted(priority, SortCondition.Descending)).toEqual(['T1', 'T4', 'T2', 'T5', 'T3', 'T6', 'T7']);
+    expect(sorted(['Low', 'High', 'Medium'])).toEqual(['T1', 'T2', 'T5', 'T4', 'T3', 'T6', 'T7']);
+  });
+
+  it('sorts by selection count then option positions and distinguishes cleared cells from missing cells', () => {
+    const sorted = optionSort(FieldType.MultiSelect, ['red', 'red,blue', undefined, 'blue', undefined, '', 'red,green']);
+    const labels = ['Red', 'Green', 'Blue'];
+
+    expect(sorted(labels)).toEqual(['T6', 'T1', 'T4', 'T7', 'T2', 'T3', 'T5']);
+    expect(sorted(labels, SortCondition.Descending)).toEqual(['T2', 'T7', 'T4', 'T1', 'T6', 'T3', 'T5']);
+  });
+
   it('sorts single select by option order', () => {
     const rows: Row[] = ['row-a', 'row-b'].map((id) => ({ id, height: 0 }));
     const rowMetas: Record<RowId, YDoc> = {

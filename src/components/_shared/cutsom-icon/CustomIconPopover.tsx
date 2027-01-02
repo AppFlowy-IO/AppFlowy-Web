@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next';
 import { ViewIconType } from '@/application/types';
 import { EmojiPicker } from '@/components/_shared/emoji-picker';
 import IconPicker from '@/components/_shared/icon-picker/IconPicker';
-import { UploadImage } from '@/components/_shared/image-upload';
 import { Button } from '@/components/ui/button';
 import {
   Popover,
@@ -18,6 +17,8 @@ import {
   TabsList,
   TabsTrigger,
 } from '@/components/ui/tabs';
+
+import { IconUpload } from './IconUpload';
 
 export function CustomIconPopover ({
   open,
@@ -141,7 +142,7 @@ export function CustomIconPopover ({
           </TabsContent>
           <TabsContent value='upload'>
             <div className={'flex h-[360px] w-full flex-col px-3 pb-3'}>
-              <UploadImage
+              <IconUpload
                 onDone={(url) => {
                   onSelectIcon?.({
                     ty: ViewIconType.URL,

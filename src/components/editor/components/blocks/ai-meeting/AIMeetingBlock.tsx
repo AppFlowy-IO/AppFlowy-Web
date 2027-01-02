@@ -13,7 +13,7 @@ import { ReactComponent as TranscriptIcon } from '@/assets/icons/ai_meeting_tran
 import { ReactComponent as NotesIcon } from '@/assets/icons/ai_notes.svg';
 import { ReactComponent as SummaryIcon } from '@/assets/icons/ai_summary_tab.svg';
 import { ReactComponent as TriangleDownIcon } from '@/assets/icons/triangle_down.svg';
-import { useMeetingEnabled } from '@/components/app/hooks/useMeetingEnabled';
+import { useMeetingCapabilities } from '@/components/app/hooks/useMeetingEnabled';
 import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import { AIMeetingNode, EditorElementProps } from '@/components/editor/editor.type';
 import { useEditorContext } from '@/components/editor/EditorContext';
@@ -95,11 +95,12 @@ export const AIMeetingBlock = memo(
       const editor = useSlateStatic() as YjsEditor;
       const slateReadOnly = useReadOnly();
       const isTemplate = useIsTemplateDocument(editor.sharedRoot?.doc);
-      const meetingEnabled = useMeetingEnabled();
+      const { meetingEnabled, summaryEnabled } = useMeetingCapabilities();
       const readOnly = slateReadOnly || editor.isElementReadOnly(node as unknown as Element);
       const data = node.data ?? {};
       const { workspaceId, viewId } = useEditorContext();
       const containerRef = useRef<HTMLDivElement | null>(null);
+      const audioFileInput = useRef<HTMLInputElement>(null);
       const contentRef = useRef<HTMLDivElement | null>(null);
       const setRefs = useCallback(
         (element: HTMLDivElement | null) => {
@@ -212,7 +213,7 @@ export const AIMeetingBlock = memo(
       // --- Regenerate hook ---
       const regenerate = useAIMeetingRegenerate({
         node,
-        meetingEnabled,
+        summaryEnabled,
       });
 
       const canTranscribe = regenerate.isAIEnabled && meetingEnabled;
@@ -252,6 +253,11 @@ export const AIMeetingBlock = memo(
         !data.transcript_id && !data.audio_file_path && !hasTranscript && !hasSummary;
       const showWelcome =
         isEmptyMeeting && !recording && !data.show_notes_directly && !importer.busy && !regenerate.isRegeneratingSummary;
+
+      // Reserve the meeting action before preferences arrive. The welcome screen
+      // disables its controls until the importer is ready, keeping upload in place.
+      const offerNewMeeting = showWelcome && WEB_LIVE_MEETINGS_ENABLED && !isTemplate && !readOnly &&
+        canTranscribe && workspaceId && viewId;
 
       // --- Tabs ---
       // `selected_tab_index` is a position in Flutter's tabs. As in Flutter, work running or pending
@@ -382,12 +388,15 @@ export const AIMeetingBlock = memo(
       // Keep Web's notes-only generation in More, away from the primary
       // recording action. A calendar invite alone can already contain text.
       const notesOnly = activeTabKey === 'notes' && !hasTranscript && !hasSummary;
+      const canImportRecording = notesOnly && !isTemplate && canStartRecording && !importer.quotaExceeded;
       const showSummaryRegenerate = activeTabKey === 'summary' && activeCopyItem.hasContent;
       const summaryControl = !recording && !readOnly && regenerate.isAIEnabled && !importer.busy && !regenerate.isRegeneratingSummary && (hasSource || hasSummary) ? (
         <RegenerateMenu
           action={hasSummary ? 'regenerate' : 'generate'}
           compact={compact && hasTranscript}
-          disabledReason={meetingEnabled ? undefined : t('document.aiMeeting.notesUnavailable')}
+          disabledReason={summaryEnabled
+            ? undefined
+            : t(meetingEnabled ? 'chat.errors.serverPromptsUnsupported' : 'document.aiMeeting.notesUnavailable')}
           isRegenerating={regenerate.isRegeneratingSummary}
           menuOpen={regenerate.regenerateMenuOpen}
           onMenuOpenChange={regenerate.setRegenerateMenuOpen}
@@ -501,6 +510,13 @@ export const AIMeetingBlock = memo(
                       value={activeTabKey}
                       onChange={(event) => handleTabChange(event.target.selectedIndex)}
                       onKeyDown={(event) => {
+                        // An open picker focuses its options. Let it handle Escape
+                        // and arrow keys without dismissing the surrounding row.
+                        if (event.target instanceof HTMLOptionElement) {
+                          event.stopPropagation();
+                          return;
+                        }
+
                         // macOS Chromium leaves a closed native picker unchanged on Home and End.
                         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                         if (event.key !== 'Home' && event.key !== 'End') return;
@@ -528,7 +544,7 @@ export const AIMeetingBlock = memo(
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => handleTabChange(index)}
                           className={cn(
-                            'gap-1.5 rounded-200 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick',
+                            'gap-1.5 rounded-200 font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick',
                             isActive
                               ? 'bg-fill-content-visible hover:bg-fill-content-visible'
                               : 'text-text-secondary'
@@ -558,8 +574,10 @@ export const AIMeetingBlock = memo(
                     <AIMeetingMoreMenu
                       key={activeTabKey}
                       activeCopyItem={activeCopyItem}
+                      recording={recording}
                       onCopy={handleCopy}
                       besideStart={startInToolbar}
+                      onUpload={canImportRecording ? () => audioFileInput.current?.click() : undefined}
                       onShareTab={canShareTab ? () => startWithTabRef.current?.() : undefined}
                       notesSummary={notesOnly ? summaryControl : null}
                     />
@@ -593,14 +611,15 @@ export const AIMeetingBlock = memo(
                 message={regenerate.summaryError}
                 errorCode={regenerate.summaryErrorCode}
                 workspaceId={workspaceId}
-                readOnly={readOnly || !meetingEnabled}
+                readOnly={readOnly || !summaryEnabled}
                 onRetry={() => { void regenerate.handleRegenerateSummary(); }}
                 onDismiss={regenerate.dismissSummaryError}
                 dismissLabel={t('document.aiMeeting.regenerate.dismissError', { defaultValue: 'Dismiss summary error' })}
               />
             )}
             <AIMeetingImportActions
-              onNewMeeting={WEB_LIVE_MEETINGS_ENABLED && !isTemplate && !readOnly && canTranscribe && canStartRecording && workspaceId && viewId
+              fileInputRef={audioFileInput}
+              onNewMeeting={offerNewMeeting
                 ? () => CustomEditor.setBlockData(editor, node.blockId, { show_notes_directly: true })
                 : undefined}
               state={importer}
@@ -609,6 +628,8 @@ export const AIMeetingBlock = memo(
             />
             {importer.busy ? (
               <AIMeetingImportProgress stage={importer.stage} progress={importer.progress} />
+            ) : data.transcript_id && data.transcript_writer_id !== undefined && !hasTranscript && !importer.error && activeTabKey === 'transcript' ? (
+              <AIMeetingImportProgress stage='analyzing' />
             ) : regenerate.isRegeneratingSummary && activeTabKey === 'summary' ? (
               <AIMeetingImportProgress stage={regenerate.isPreprocessingSpeakers ? 'analyzing' : 'summarizing'} />
             ) : null}

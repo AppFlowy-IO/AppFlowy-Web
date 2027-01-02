@@ -185,6 +185,8 @@
   "newCalendarText": "تقويم جديد",
   "newBoardText": "سبورة جديدة",
   "chat": {
+    "noSavedAnswer": "لم تُحفظ أي إجابة لهذا السؤال.",
+    "retryAnswer": "إعادة محاولة الإجابة",
     "newChat": "الدردشة بالذكاء الاصطناعي",
     "inputMessageHint": "اسأل @:appName AI",
     "inputLocalAIMessageHint": "اسأل @:appName Local AI",
@@ -544,7 +546,38 @@
       "login": {
         "title": "تسجيل الدخول إلى الحساب",
         "loginLabel": "تسجيل الدخول",
-        "logoutLabel": "تسجيل الخروج"
+        "logoutLabel": "تسجيل الخروج",
+        "description": "تسجيل الخروج من الجلسة الحالية."
+      },
+      "menuLabelAccountApp": "الحساب والتطبيق",
+      "menuLabelProfile": "الملف الشخصي",
+      "profile": {
+        "title": "الملف الشخصي",
+        "displayName": "الاسم المعروض"
+      },
+      "accountAndApp": "الحساب والتطبيق",
+      "dateTime": {
+        "title": "تنسيق التاريخ والوقت"
+      },
+      "language": {
+        "title": "اللغة"
+      },
+      "password": {
+        "title": "كلمة المرور",
+        "description": "كلمة المرور التي تستخدمها لتسجيل الدخول إلى حسابك.",
+        "setupButton": "إعداد كلمة المرور",
+        "changeButton": "تغيير كلمة المرور",
+        "currentPassword": "كلمة المرور الحالية",
+        "currentPasswordPlaceholder": "أدخل كلمة المرور الحالية",
+        "currentPasswordRequired": "أدخل كلمة المرور الحالية لتغييرها.",
+        "success": "تم تحديث كلمة المرور"
+      },
+      "deleteAccount": {
+        "title": "حذف الحساب",
+        "description": "حذف حسابك نهائيًا وإلغاء وصولك إلى جميع مساحات العمل.",
+        "confirmDescription": "سيؤدي هذا الإجراء إلى حذف حسابك وبياناتك نهائيًا وإلغاء وصولك إلى جميع مساحات العمل. لا يمكن التراجع عن هذا الإجراء.",
+        "success": "تم حذف الحساب",
+        "failed": "تعذّر حذف الحساب"
       }
     },
     "workspacePage": {
@@ -1010,7 +1043,10 @@
       },
       "showNamingDialogWhenCreatingPage": "إظهار مربع حوار التسمية عند إنشاء الصفحة",
       "lightLabel": "فاتح",
-      "darkLabel": "غامق"
+      "darkLabel": "غامق",
+      "people": {
+        "label": "الأشخاص"
+      }
     },
     "files": {
       "copy": "انسخ",
@@ -1082,6 +1118,18 @@
       "resetToDefault": "إعادة التعيين إلى روابط المفاتيح الافتراضية",
       "couldNotLoadErrorMsg": "تعذر تحميل الاختصارات، حاول مرة أخرى",
       "couldNotSaveErrorMsg": "تعذر حفظ الاختصارات، حاول مرة أخرى"
+    },
+    "manageData": {
+      "menuLabel": "إدارة البيانات"
+    },
+    "connections": {
+      "menuLabel": "الاتصالات"
+    },
+    "mcp": {
+      "menuLabel": "MCP"
+    },
+    "meetingNotes": {
+      "title": "ملاحظات الاجتماع"
     }
   },
   "grid": {
@@ -1200,11 +1248,11 @@
       "dateFormat": "صيغة التاريخ",
       "includeTime": "أضف الوقت",
       "isRange": "تاريخ الانتهاء",
-      "dateFormatFriendly": "شهر يوم سنه",
-      "dateFormatISO": "سنة شهر يوم",
-      "dateFormatLocal": "شهر يوم سنه",
-      "dateFormatUS": "سنة شهر يوم",
-      "dateFormatDayMonthYear": "يوم شهر سنة",
+      "dateFormatFriendly": "شهر يوم، سنة",
+      "dateFormatISO": "سنة-شهر-يوم",
+      "dateFormatLocal": "شهر/يوم/سنة",
+      "dateFormatUS": "سنة/شهر/يوم",
+      "dateFormatDayMonthYear": "يوم/شهر/سنة",
       "timeFormat": "تنسيق الوقت",
       "invalidTimeFormat": "تنسيق غير صالح",
       "timeFormatTwelveHour": "12 ساعة",
@@ -1330,6 +1378,22 @@
       "selectProperty": "اختر خاصية"
     },
     "conditionalColor": {
+      "addCondition": "إضافة شرط",
+      "addGroup": "إضافة مجموعة",
+      "removeCondition": "إزالة الشرط",
+      "removeGroup": "إزالة المجموعة",
+      "all": "مطابقة الكل (و)",
+      "any": "مطابقة أي شرط (أو)",
+      "and": "و",
+      "or": "أو",
+      "duplicateRule": "تكرار القاعدة",
+      "requiresPro": "يتطلب خطة Pro",
+      "proHint": "اجمع بين الشروط باستخدام «و» أو «أو» في خطة Pro.",
+      "locked": "يمكنك الترقية إلى Pro لتعديل هذه القاعدة أو تكرارها.",
+      "askOwner": "اطلب من مالك مساحة العمل الترقية إلى Pro للجمع بين الشروط.",
+      "checkFailed": "تعذّر التحقق من صلاحية الوصول. إعادة المحاولة",
+      "conditionLimit": "بلغت هذه القاعدة الحد الأقصى. أزل شرطًا أو قلّل مستويات تداخل المجموعات.",
+      "checking": "جارٍ التحقق من صلاحية الوصول…",
       "name": "تلوين شرطي",
       "empty": "لوّن الصفوف التي تستوفي شرطًا معينًا، مثل المهام المتأخرة.",
       "order": "إذا انطبقت عدة قواعد على صف واحد، فالأولوية للقاعدة الأعلى في القائمة.",
@@ -2385,5 +2449,27 @@
     "clearSearch": "مسح البحث",
     "noResults": "لا توجد نتائج",
     "placeholder": "اكتب للبحث..."
+  },
+  "web": {
+    "startWeekOn": "بداية الأسبوع"
+  },
+  "changePassword": {
+    "newPassword": "كلمة المرور الجديدة",
+    "placeholder": "أدخل كلمة مرور جديدة",
+    "passwordErrorMatch": "كلمتا المرور غير متطابقتين",
+    "confirmPassword": "تأكيد كلمة المرور"
+  },
+  "userError": {
+    "CURRENT_PASSWORD_INCORRECT": "كلمة المرور الحالية غير صحيحة. حاول مرة أخرى."
+  },
+  "verifying": "جارٍ التحقق…",
+  "newSettings": {
+    "myAccount": {
+      "deleteAccount": {
+        "confirmHint1": "يرجى كتابة \"حذف حسابي\" للتأكيد.",
+        "confirmHint2": "أفهم أن هذا الإجراء لا رجعة فيه وسيؤدي إلى حذف حسابي وجميع البيانات المرتبطة به بشكل دائم.",
+        "confirmHint3": "حذف حسابي"
+      }
+    }
   }
 }

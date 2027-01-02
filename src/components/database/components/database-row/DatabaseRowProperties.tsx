@@ -7,12 +7,14 @@ import RowNewProperty from '@/components/database/components/database-row/RowNew
 import RowProperty from '@/components/database/components/database-row/RowProperty';
 import RowSwitchFieldsHidden from '@/components/database/components/database-row/RowSwitchFieldsHidden';
 import { DragContext, useDragContextValue } from '@/components/database/components/drag-and-drop/useDragContext';
+import { useRowPeekProjection } from '@/components/database/row-peek/RowPeekProjection';
 import { getScrollParent } from '@/components/global-comment/utils';
 import { cn } from '@/lib/utils';
 
 const allVisibilities = [FieldVisibility.AlwaysShown, FieldVisibility.HideWhenEmpty, FieldVisibility.AlwaysHidden];
 
 export function DatabaseRowProperties({ rowId, templateStyle = false }: { rowId: string; templateStyle?: boolean }) {
+  const projection = useRowPeekProjection(rowId);
   const primaryFieldId = usePrimaryFieldId();
   const [isFilterHidden, setIsFilterHidden] = useState(true);
   const [activePropertyId, setActivePropertyId] = useState<string | null>(null);
@@ -86,6 +88,7 @@ export function DatabaseRowProperties({ rowId, templateStyle = false }: { rowId:
           templateStyle && 'px-0 py-0'
         )}
       >
+        {!templateStyle && projection?.property && <div className='mb-2 ml-6'>{projection.property}</div>}
         {fields.map((field) => {
           return (
             <RowProperty

@@ -167,6 +167,7 @@ test('notes-only generation stays accessible from More without adding a tab', as
 
   await more.press('Enter');
   await expect(menu.getByRole('button', { name: 'Copy notes' })).toBeEnabled();
+  await expect(menu.getByRole('button', { name: 'Transcribe audio file' })).toBeEnabled();
   await expect(menu.getByRole('button', { name: 'Generate summary' })).toBeEnabled();
   await menu.getByRole('button', { name: 'Summary options' }).click();
   await expect(page.getByRole('menu', { name: 'Summary options' })).toBeVisible();
@@ -181,6 +182,7 @@ test('notes-only generation stays accessible from More without adding a tab', as
   await more.click();
   await expect(menu.getByRole('button', { name: 'Copy notes' })).toBeEnabled();
   await expect(menu.getByRole('button', { name: 'Generate summary' })).toHaveCount(0);
+  await expect(menu.getByRole('button', { name: 'Transcribe audio file' })).toHaveCount(0);
   await expect(block.getByRole('button', { name: 'Start transcribing' })).toHaveCount(0);
 });
 
@@ -396,4 +398,58 @@ test('a narrow meeting uses the Desktop section picker and saves the same tab in
   await expect(picker).toBeHidden();
   await expect(tab(page, 'Transcript')).toBeVisible();
   await expect(block).toHaveAttribute('data-ai-meeting-active', 'transcript');
+});
+
+test('the compact section picker opens above the editor and accepts a pointer choice', async ({
+  page,
+  integrationsURL,
+}) => {
+  await openMeeting(page, integrationsURL, desktopMeeting({ summary: summaryText, transcript: transcriptText }));
+  await waitForEditor(page);
+  const block = meeting(page);
+  const picker = block.getByRole('combobox', { name: 'Meeting section' });
+
+  await block.evaluate((node) => { node.style.width = '454px'; });
+  await picker.press('End');
+  await expect(editor(page).getByText(transcriptText)).toBeVisible();
+  await picker.click();
+  const notes = picker.getByRole('option', { name: 'Notes' });
+
+  await expect(notes).toBeVisible();
+  await notes.click();
+  await expect(picker).toHaveValue('notes');
+  await expect.poll(() => savedMeetingData(page)).toMatchObject({ selected_tab_index: 1 });
+  await picker.click();
+  await expect(notes).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(notes).toBeHidden();
+  await expect(picker).toHaveValue('notes');
+});
+
+test('the selected meeting tab is highlighted in the first frame of the new section', async ({
+  page,
+  integrationsURL,
+}) => {
+  await openMeeting(page, integrationsURL, desktopMeeting({ summary: summaryText, transcript: transcriptText }));
+  await waitForEditor(page);
+  await expect(editor(page).getByText(summaryText)).toBeVisible();
+
+  const { expected, actual } = await tab(page, 'Transcript').evaluate(async (button) => {
+    const colors = (node: Element) => {
+      const { backgroundColor, color } = getComputedStyle(node);
+
+      return { backgroundColor, color };
+    };
+
+    const previous = button.parentElement!.querySelector('[aria-pressed="true"]')!;
+    const expected = [colors(button), colors(previous)];
+
+    button.click();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+    return { expected, actual: [colors(previous), colors(button)] };
+  });
+
+  await expect(editor(page).getByText(transcriptText)).toBeVisible();
+  expect(actual).toEqual(expected);
 });

@@ -551,7 +551,8 @@ The editor's @ picker can show more about each result than its title (`mentionIt
 treatment and the picker has a shared image cache: without one, each row downloads an uploaded
 avatar or view icon again whenever it mounts (see the end of this section). A browser opts in with
 `localStorage.__mention_item_details = 'true'`, read when a picker opens, with or without the
-picker's v2. While it is off the picker shows what it showed before.
+picker's v2. With details off, distinct page, database or row results that share a title still
+show any complete path supplied by Search. This needs no extra request, avatar or icon.
 
 - **Breadcrumbs.** A page, database or row shows its `path` as a muted line under the title, root
   first and joined by " / " ("Engineering / Specs"), with the whole path as its tooltip, so two

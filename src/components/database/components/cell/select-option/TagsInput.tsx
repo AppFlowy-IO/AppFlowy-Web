@@ -45,8 +45,7 @@ const baseInputStyles = cn(
 
   'bg-fill-content',
 
-  // Leave room for a 120px tag without scrolling it out of view on focus.
-  'flex min-w-16 flex-1',
+  'flex flex-1',
 
   // Typography
   'text-sm',
@@ -151,19 +150,21 @@ const TagsInput = forwardRef<HTMLDivElement, TagInputProps>(
     const containerRef = useRef<HTMLDivElement>(null);
     const inputElementRef = useRef<HTMLInputElement>(null);
     const previousTagCount = useRef(0);
+    const hasQuery = internalInputValue.length > 0;
 
-    // Keep the newest chip and caret visible without scrolling the hosting grid.
+    // Reveal the caret when a new chip arrives or typing expands the input.
+    // Leave the strip where the user scrolled it on unrelated updates.
     useLayoutEffect(() => {
       const strip = containerRef.current;
 
-      if (strip && tags.length > previousTagCount.current) {
+      if (strip && (tags.length > previousTagCount.current || hasQuery)) {
         const end = strip.scrollWidth - strip.clientWidth;
 
         if (end > 0) strip.scrollLeft = getComputedStyle(strip).direction === 'rtl' ? -end : end;
       }
 
       previousTagCount.current = tags.length;
-    }, [tags.length]);
+    }, [tags.length, hasQuery]);
 
     // Handle the forwarded ref
     const resolvedInputRef = (inputRef as React.RefObject<HTMLInputElement>) || inputElementRef;
@@ -247,6 +248,8 @@ const TagsInput = forwardRef<HTMLDivElement, TagInputProps>(
               type='text'
               className={cn(
                 baseInputStyles,
+                // Reserve a smaller empty caret area so two short tags can fit.
+                hasQuery ? 'min-w-16' : 'min-w-6',
                 // Invalid state styling (applied via aria-invalid attribute)
                 'aria-invalid:ring-border-error-thick aria-invalid:border-border-error-thick',
                 inputProps?.className

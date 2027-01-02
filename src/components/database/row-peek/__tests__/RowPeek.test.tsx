@@ -9,6 +9,7 @@ import DatabaseRowModal from '@/components/database/DatabaseRowModal';
 import { RowPeekLayout } from '@/components/database/row-peek/RowPeekLayout';
 import { useRowPeekNavigationGuard } from '@/components/database/row-peek/RowPeekNavigation';
 import { RowPeekPending } from '@/components/database/row-peek/RowPeekPending';
+import { RowPeekProjectionContext } from '@/components/database/row-peek/RowPeekProjection';
 
 const databaseViewIds = { databasePageId: 'database', activeViewId: 'view' };
 let mockViewIds = databaseViewIds;
@@ -477,6 +478,26 @@ it.each(['side', 'center'] as const)(
     expect(within(screen.getByTestId('row-detail')).getByTestId('row-detail-more-actions')).toBeTruthy();
   }
 );
+
+it('uses the host order for buttons and shortcuts and the database order for a related row', async () => {
+  const next = jest.fn();
+  const order = (view: string, row: string) => view === 'view' && row === 'first' ? { next } : undefined;
+  const fixture = (id: string) => (
+    <RowPeekProjectionContext.Provider value={order}><Fixture rowId={id} /></RowPeekProjectionContext.Provider>
+  );
+  const { rerender } = render(fixture('first'));
+
+  await screen.findByRole('textbox', { name: 'Draft first' });
+  fireEvent.click(screen.getByTestId('row-peek-next'));
+  fireEvent.keyDown(document, { key: 'N', ctrlKey: true, shiftKey: true });
+  expect(next).toHaveBeenCalledTimes(2);
+  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(screen.getByTestId<HTMLButtonElement>('row-peek-previous').disabled).toBe(true);
+
+  rerender(fixture('second'));
+  fireEvent.click(screen.getByTestId('row-peek-next'));
+  expect(mockNavigate).toHaveBeenCalledWith('third');
+});
 
 it('disables both directions when the current row leaves the visible results', async () => {
   const { rerender } = render(<Fixture />);

@@ -1,4 +1,3 @@
-import { Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ReactComponent as MathSvg } from '@/assets/icons/math-equation/formula.svg';
@@ -12,9 +11,7 @@ export function MathEquationContent({ formula }: { formula: string }) {
 
   return formula.trim() ? (
     <div className='math-equation-render flex min-h-[44px] w-full items-center justify-center overflow-x-auto'>
-      <Suspense fallback={formula}>
-        <KatexMath latex={formula} />
-      </Suspense>
+      <KatexMath latex={formula} />
     </div>
   ) : (
     <div className='flex min-h-[28px] items-center gap-2 text-sm text-text-tertiary'>

@@ -6,6 +6,8 @@ import { parseYDatabaseCellToCell } from '@/application/database-yjs/cell.parse'
 import { DatabaseContext, DatabaseContextState } from '@/application/database-yjs/context';
 import { FieldType, RowMetaKey } from '@/application/database-yjs/database.type';
 import {
+  useAddPropertyLeftDispatch,
+  useAddPropertyRightDispatch,
   useAddSelectOption,
   useClearCellsWithFieldDispatch,
   useCreateCalendarEvent,
@@ -373,6 +375,46 @@ describe('database history production dispatch policies', () => {
     dispatchDatabaseHistoryHotkey(action, true);
     expect(fixture.fields.size).toBe(1);
     expect(fixture.rowOrders).toHaveLength(1);
+  });
+
+  it('inserts beside the anchor only in the active view and appends elsewhere', () => {
+    const fixture = createFixture([
+      ['first', createField('first', FieldType.RichText)],
+      ['last', createField('last', FieldType.Number)],
+    ]);
+    const other = new Y.Map() as YDatabaseView;
+    const order = new Y.Array<{ id: string }>();
+
+    order.push([{ id: 'last' }, { id: 'first' }]);
+    other.set(YjsDatabaseKey.field_orders, order);
+    other.set(YjsDatabaseKey.field_settings, new Y.Map());
+    fixture.database.get(YjsDatabaseKey.views).set('other', other);
+
+    const { result } = renderHook(() => ({ left: useAddPropertyLeftDispatch(), right: useAddPropertyRightDispatch() }), {
+      wrapper: createWrapper(fixture.databaseDoc),
+    });
+    let left = '';
+    let right = '';
+
+    void act(() => {
+      left = result.current.left('last');
+      right = result.current.right('first');
+    });
+
+    const keys = (view: YDatabaseView) => view.get(YjsDatabaseKey.field_orders).toArray().map(({ id }) => id);
+
+    expect(keys(fixture.view)).toEqual(['first', right, left, 'last']);
+    expect(keys(other)).toEqual(['last', 'first', left, right]);
+    for (const id of [left, right]) {
+      expect(fixture.fields.has(id)).toBe(true);
+      expect(fixture.view.get(YjsDatabaseKey.field_settings).has(id)).toBe(true);
+      expect(other.get(YjsDatabaseKey.field_settings).has(id)).toBe(true);
+    }
+
+    void act(() => getOrCreateDatabaseHistoryManager(fixture.databaseDoc).undo());
+    expect(keys(fixture.view)).toEqual(['first', left, 'last']);
+    expect(keys(other)).toEqual(['last', 'first', left]);
+    expect(fixture.fields.has(right)).toBe(false);
   });
 
   it('captures ordinary field creation but skips relation field creation', () => {

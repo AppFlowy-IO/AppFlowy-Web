@@ -11,8 +11,8 @@ import { DateFormat, TimeFormat } from '@/application/types';
 import { MetadataKey } from '@/application/user-metadata';
 import { ReactComponent as ChevronDownIcon } from '@/assets/icons/alt_arrow_down.svg';
 import { NormalModal } from '@/components/_shared/modal';
+import { LogoutConfirm } from '@/components/app/workspaces/LogoutConfirm';
 import { HIDDEN_BUTTON_PROPS, MODAL_CLASSES } from '@/components/app/workspaces/modal-props';
-import LogoutConfirm from '@/components/app/workspaces/LogoutConfirm';
 import { useAppConfig } from '@/components/main/app.hooks';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,6 +22,7 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
 import { appLanguage } from '@/i18n/app-language';
 import { i18nInstance } from '@/i18n/config';
 import { useAppLocale } from '@/i18n/useAppLocale';
@@ -336,7 +337,7 @@ export function AccountAppPanel() {
           <Row>
             <div className='flex flex-col gap-1'>
               <div className='text-sm font-semibold text-text-primary'>
-                {t('settings.accountPage.login.title')}
+                {t('settings.accountPage.login.logoutLabel')}
               </div>
               <div className='text-xs text-text-secondary'>
                 {t('settings.accountPage.login.description')}
@@ -387,33 +388,38 @@ export function AccountAppPanel() {
         onClose={() => setOpenLogoutConfirm(false)}
         onConfirm={handleSignOut}
       />
-      <DeleteAccountConfirm
-        open={openDeleteAccount}
-        loading={deletingAccount}
-        onClose={() => setOpenDeleteAccount(false)}
-        onConfirm={handleDeleteAccount}
-      />
+      {openDeleteAccount && (
+        <DeleteAccountConfirm
+          key={currentUser?.uid}
+          loading={deletingAccount}
+          onClose={() => setOpenDeleteAccount(false)}
+          onConfirm={handleDeleteAccount}
+        />
+      )}
     </div>
   );
 }
 
 function DeleteAccountConfirm({
-  open,
   loading,
   onClose,
   onConfirm,
 }: {
-  open: boolean;
   loading: boolean;
   onClose: () => void;
   onConfirm: () => void;
 }) {
   const { t } = useTranslation();
+  const [confirmation, setConfirmation] = useState('');
+  const [acknowledged, setAcknowledged] = useState(false);
+  const phrase = t('newSettings.myAccount.deleteAccount.confirmHint3');
+  const canDelete = acknowledged && phrase.length > 0 && confirmation === phrase;
 
   return (
     <NormalModal
-      open={open}
-      onClose={onClose}
+      open
+      closable={!loading}
+      onClose={loading ? undefined : onClose}
       title={<div style={{ textAlign: 'left' }}>{t('settings.accountPage.deleteAccount.title')}</div>}
       classes={MODAL_CLASSES}
       PaperProps={DELETE_ACCOUNT_PAPER_PROPS}
@@ -424,7 +430,26 @@ function DeleteAccountConfirm({
         <div className='text-sm text-text-secondary'>
           {t('settings.accountPage.deleteAccount.confirmDescription')}
         </div>
-        <div className='flex justify-end gap-3'>
+        <label className='flex flex-col gap-2 text-sm'>
+          {t('newSettings.myAccount.deleteAccount.confirmHint1')}
+          <Input
+            value={confirmation}
+            placeholder={phrase}
+            disabled={loading}
+            onChange={(event) => setConfirmation(event.target.value)}
+          />
+        </label>
+        <label className='flex cursor-pointer items-start gap-2 text-sm'>
+          <input
+            type='checkbox'
+            className='mt-0.5 h-4 w-4 shrink-0'
+            checked={acknowledged}
+            disabled={loading}
+            onChange={(event) => setAcknowledged(event.target.checked)}
+          />
+          {t('newSettings.myAccount.deleteAccount.confirmHint2')}
+        </label>
+        <div className='flex flex-wrap justify-end gap-3'>
           <Button variant='outline' size='default' onClick={onClose} disabled={loading}>
             {t('button.cancel')}
           </Button>
@@ -432,7 +457,7 @@ function DeleteAccountConfirm({
             variant='destructive'
             size='default'
             onClick={onConfirm}
-            disabled={loading}
+            disabled={loading || !canDelete}
             loading={loading}
             data-testid='delete-account-confirm'
           >

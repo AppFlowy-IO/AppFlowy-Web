@@ -32,6 +32,7 @@ const FindReplacePanel = lazy(() => import('./FindReplacePanel'));
 const MATCH_CLASS = 'search-match-highlight';
 const CURRENT_MATCH_CLASS = 'search-match-highlight search-match-highlight-current';
 const SEARCH_DEBOUNCE_MS = 200;
+const EMPTY_MATCHES: BaseRange[] = [];
 
 /** Cheap structural equality for two ordered lists of match ranges. */
 function rangesEqual(a: BaseRange[], b: BaseRange[]): boolean {
@@ -55,8 +56,8 @@ export interface FindReplaceContextValue {
   replaceText: string;
   caseSensitive: boolean;
   readOnly: boolean;
-  /** Total number of matches found for the current query. */
-  matchCount: number;
+  /** Null while the current query is waiting for its search. */
+  matchCount: number | null;
   /** Zero-based index of the active match, or -1 when there are none. */
   currentIndex: number;
   /** Increments each time the panel is asked to open, so it can (re)focus its input. */
@@ -133,7 +134,9 @@ export function FindReplaceProvider({ children }: { children: ReactNode }) {
   const [query, setQueryState] = useState('');
   const [replaceText, setReplaceText] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(false);
-  const [matches, setMatches] = useState<BaseRange[]>([]);
+  const [results, setResults] = useState<BaseRange[] | null>(EMPTY_MATCHES);
+  const matches = results ?? EMPTY_MATCHES;
+  const matchCount = results?.length ?? null;
   const [currentIndex, setCurrentIndex] = useState(-1);
   const [focusToken, setFocusToken] = useState(0);
 
@@ -171,7 +174,7 @@ export function FindReplaceProvider({ children }: { children: ReactNode }) {
 
       // Keep the previous reference when nothing changed so the live-resync
       // effect below cannot loop and decorations don't needlessly re-render.
-      setMatches((prev) => (rangesEqual(prev, next) ? prev : next));
+      setResults((prev) => (prev && rangesEqual(prev, next) ? prev : next));
       setCurrentIndex((prev) => {
         if (next.length === 0) return -1;
         if (options?.resetIndex || prev < 0) return 0;
@@ -198,20 +201,24 @@ export function FindReplaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => () => debouncedRecompute.cancel(), [debouncedRecompute]);
   useEffect(() => () => debouncedResync.cancel(), [debouncedResync]);
 
-  // The provider re-renders on every editor change (via useSlate). While the
-  // panel is open, re-run the search so matches track the document content.
-  // recompute() preserves the matches reference when unchanged, so this settles.
+  // Slate replaces children on content changes. Selection moves and result
+  // updates should not schedule another scan of the same document.
   useEffect(() => {
     if (!openRef.current || !queryRef.current) return;
     debouncedResync(queryRef.current, caseSensitiveRef.current);
-  });
+  }, [editor.children, debouncedResync]);
 
   const setQuery = useCallback(
     (value: string) => {
+      // Retire the previous query's count, actions and highlights together.
+      debouncedResync.cancel();
       setQueryState(value);
-      debouncedRecompute(value, caseSensitiveRef.current);
+      setResults(value ? null : EMPTY_MATCHES);
+      setCurrentIndex(-1);
+      if (value) debouncedRecompute(value, caseSensitiveRef.current);
+      else debouncedRecompute.cancel();
     },
-    [debouncedRecompute]
+    [debouncedRecompute, debouncedResync]
   );
 
   const toggleCaseSensitive = useCallback(() => {
@@ -330,13 +337,17 @@ export function FindReplaceProvider({ children }: { children: ReactNode }) {
   }, [debouncedRecompute, debouncedResync, editor, readOnly, recompute, t]);
 
   const close = useCallback(() => {
+    debouncedRecompute.cancel();
+    debouncedResync.cancel();
     setOpen(false);
-    setMatches([]);
+    setResults(EMPTY_MATCHES);
     setCurrentIndex(-1);
-  }, []);
+  }, [debouncedRecompute, debouncedResync]);
 
   const openPanel = useCallback(
     (options?: { showReplace?: boolean }) => {
+      debouncedRecompute.cancel();
+      debouncedResync.cancel();
       setOpen(true);
       setFocusToken((token) => token + 1);
       if (options?.showReplace !== undefined) {
@@ -358,7 +369,7 @@ export function FindReplaceProvider({ children }: { children: ReactNode }) {
 
       recompute(initialQuery, caseSensitiveRef.current, { resetIndex: true });
     },
-    [editor, recompute]
+    [debouncedRecompute, debouncedResync, editor, recompute]
   );
 
   const openPanelRef = useRef(openPanel);
@@ -434,7 +445,7 @@ export function FindReplaceProvider({ children }: { children: ReactNode }) {
       replaceText,
       caseSensitive,
       readOnly,
-      matchCount: matches.length,
+      matchCount,
       currentIndex,
       focusToken,
       setQuery,
@@ -454,7 +465,7 @@ export function FindReplaceProvider({ children }: { children: ReactNode }) {
       replaceText,
       caseSensitive,
       readOnly,
-      matches.length,
+      matchCount,
       currentIndex,
       focusToken,
       setQuery,

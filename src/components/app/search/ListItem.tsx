@@ -67,7 +67,7 @@ function ListItem({
               void toView(view.view_id);
               onClose();
             }}
-            className={`max-w-[250px] overflow-hidden text-text-secondary ${
+            className={`min-w-0 max-w-[250px] overflow-hidden text-text-secondary ${
               view.extra?.is_space ? '' : 'hover:underline'
             } flex items-center gap-1`}
           >
@@ -89,7 +89,7 @@ function ListItem({
     if (ancestors.length <= 3) {
       return ancestors.map((ancestor, index) => {
         return (
-          <div key={ancestor.view_id} className={'flex items-center gap-2'}>
+          <div key={ancestor.view_id} className={'flex min-w-0 items-center gap-2'}>
             {renderBreadcrumb(ancestor)}
             {index !== ancestors.length - 1 && <span>{'/'}</span>}
           </div>
@@ -103,7 +103,7 @@ function ListItem({
     return (
       <>
         {first}
-        <div className={'flex items-center gap-2'}>
+        <div className={'flex shrink-0 items-center gap-2'}>
           <span>{'/'}</span>
           <RichTooltip
             open={open}
@@ -154,17 +154,19 @@ function ListItem({
       </div>
 
       <div className={'min-w-0 flex-1'}>
-        <div className={'flex min-w-0 items-center gap-2'}>
-          <div className={'min-w-0 truncate text-base font-medium leading-[22px] text-text-primary'}>
-            {!title && !query && view.extra?.row_document?.source ? (
-              <RecentRowTitle view={view} />
-            ) : (
-              <HighlightedText text={displayTitle} query={query} />
-            )}
+        <div className={'flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5'}>
+          <div className={'flex min-w-0 items-center gap-2'}>
+            <div className={'min-w-0 truncate text-base font-medium leading-[22px] text-text-primary'}>
+              {!title && !query && view.extra?.row_document?.source ? (
+                <RecentRowTitle view={view} />
+              ) : (
+                <HighlightedText text={displayTitle} query={query} />
+              )}
+            </div>
+            {/* A tab has the verification of its database, as in the breadcrumb of its page. */}
+            <VerificationMark targetId={rowId || getBreadcrumbVerificationTarget([...ancestors, view])?.view_id} />
           </div>
-          {/* A tab has the verification of its database, as in the breadcrumb of its page. */}
-          <VerificationMark targetId={rowId || getBreadcrumbVerificationTarget([...ancestors, view])?.view_id} />
-          {!preview && !evidence && !displaySubtitle && (
+          {!preview && !evidence && !displaySubtitle && ancestors.length > 0 && (
             <div className={'flex min-w-0 items-center gap-2 overflow-hidden text-sm text-text-secondary'}>
               {breadcrumbs}
             </div>

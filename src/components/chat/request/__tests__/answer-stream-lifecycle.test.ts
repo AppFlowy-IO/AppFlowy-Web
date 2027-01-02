@@ -9,7 +9,7 @@ import { OutputContent, OutputLayout, StreamType } from '@/components/chat/types
 import { updateServerInfo } from '@/utils/server-info';
 
 import { ChatRequest } from '../chat-request';
-import { isChatSourceReadFailure } from '../stream-json-parser';
+import { isRetryableAnswerFailure } from '../stream-json-parser';
 
 jest.mock('@/utils/cloud-base-url', () => ({ getCloudBaseURL: () => 'https://cloud.example' }));
 jest.mock('@/components/chat/lib/requets', () => ({
@@ -170,6 +170,7 @@ describe('answer stream transport lifetime', () => {
   it.each([
     ['CHAT_WORKSPACE_SYNC_REQUIRED', 'Les droits d’accès de l’espace de travail ne sont pas synchronisés.', true],
     ['CHAT_SOURCES_UNAVAILABLE', 'Les sources sont temporairement indisponibles.', true],
+    ['AI_UNAVAILABLE', 'L’IA est temporairement indisponible.', true],
     ['SERVICE_BUSY', 'Le service est occupé.', false],
   ] as const)('preserves the public reason %s after the first source-read event', async (reason, message, canRetry) => {
     const { source } = openStream();
@@ -189,7 +190,7 @@ describe('answer stream transport lifetime', () => {
     expect(error).toMatchObject({ code: -5, user_error: { reason } });
     expect(onProgress).toHaveBeenCalledWith('Reading pages for your question');
     expect(userFriendlyErrorMessage(error, { locale: 'fr' })).toBe(message);
-    expect(isChatSourceReadFailure(error)).toBe(canRetry);
+    expect(isRetryableAnswerFailure(error)).toBe(canRetry);
   });
 
   it('keeps the final partial answer when manually stopped during a pending read', async () => {

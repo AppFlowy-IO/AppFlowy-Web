@@ -147,7 +147,10 @@ export function PropertySelectTrigger({
           trigger
         )}
         <DropdownMenuPortal>
-          <DropdownMenuSubContent className='appflowy-scroller max-h-[450px] overflow-y-auto'>
+          <DropdownMenuSubContent
+            collisionPadding={8}
+            className='appflowy-scroller max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto'
+          >
             {selectableProperties.map((property) => {
               if (
                 property === FieldType.Verification &&

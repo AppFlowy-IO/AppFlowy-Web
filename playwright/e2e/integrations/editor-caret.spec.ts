@@ -171,3 +171,66 @@ test('the end of the selection stays visible while Shift and an arrow key are he
     expect(await code.evaluate((element) => element.scrollLeft)).toBeLessThan(scrolled);
   });
 });
+
+test('a failed rewrite leaves the original selection readable while the error is open', async ({ page }) => {
+  const original = 'Review the agenda';
+  const untouched = 'Check the schedule';
+
+  await page.route('**/api/ai/*/v2/complete/stream', (route) =>
+    route.fulfill({ status: 503, json: { code: 1000, message: 'AI provider is temporarily unavailable' } })
+  );
+  await lastLine(page).click();
+  await page.keyboard.type(untouched);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type(original);
+  await expect.poll(() => documentLines(page)).toEqual([untouched, original]);
+
+  const paragraph = lastLine(page);
+
+  await holdShiftAnd(page, 'ArrowLeft', original.length);
+  await expect.poll(() => page.evaluate(() => document.getSelection()?.toString())).toBe(original);
+  await page.getByTestId('toolbar-improve-writing-button').click();
+
+  const error = page.locator('#ai-assistant .writer-anchor');
+
+  await expect(error).toContainText('Unable to generate a response');
+  await expect(paragraph.locator('.line-through')).toHaveCount(0, { timeout: 2500 });
+  await expect(error).toBeVisible();
+  await expect.poll(() => documentLines(page)).toEqual([untouched, original]);
+  await page.keyboard.press('Escape');
+  await expect(error).toHaveCount(0);
+  await expect.poll(() => documentLines(page)).toEqual([untouched, original]);
+});
+
+test('Escape collapses a text selection before passing the next Escape to the containing page', async ({ page }) => {
+  await lastLine(page).click();
+  await page.keyboard.type('/');
+  await expect(page.getByTestId('slash-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('slash-panel')).toHaveCount(0);
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('Pier review');
+  await page.keyboard.press('Shift+ArrowLeft');
+  const selected = () => page.evaluate(() => String(getSelection()));
+
+  await expect.poll(selected).toBe('w');
+  // A page preview listens for unhandled Escape events outside the editable.
+  await page.evaluate(() => {
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) document.body.dataset.dismissed = 'true';
+    });
+  });
+
+  for (const signal of [{ keyCode: 27, isComposing: true }, { keyCode: 229 }]) {
+    await editor(page).dispatchEvent('keydown', { key: 'Escape', bubbles: true, ...signal });
+    await expect.poll(selected).toBe('w');
+    await expect(page.locator('body')).not.toHaveAttribute('data-dismissed');
+  }
+
+  await page.keyboard.press('Escape');
+  await expect.poll(selected).toBe('');
+  await expect(page.locator('body')).not.toHaveAttribute('data-dismissed');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).toHaveAttribute('data-dismissed', 'true');
+  await expect.poll(() => documentLines(page)).toEqual(['Pier review']);
+});

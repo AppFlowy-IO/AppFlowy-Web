@@ -1,23 +1,23 @@
-import React, { useCallback, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { useMatch, useSearchParams } from 'react-router-dom';
 
 import { useIsAuthenticatedOptional } from '@/components/main/app.hooks';
 
-export function useImport (force?: boolean) {
+export function useImport() {
   const isAuthenticated = useIsAuthenticatedOptional();
   const [search, setSearch] = useSearchParams();
-  const [loginOpen, setLoginOpen] = React.useState(false);
-  const [open, setOpen] = React.useState(false);
+  // The workspace embeds this importer, but /import is itself an explicit request.
+  const isImport = useMatch('/import') !== null || search.get('action') === 'import';
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const url = window.location.href;
   const source = search.get('source');
 
   useEffect(() => {
-    const isImport = search.get('action') === 'import';
-
     if (!isImport) return;
     setLoginOpen(!isAuthenticated);
     setOpen(isAuthenticated);
-  }, [force, isAuthenticated, search, setSearch]);
+  }, [isAuthenticated, isImport]);
 
   const handleLoginClose = useCallback(() => {
     setLoginOpen(false);

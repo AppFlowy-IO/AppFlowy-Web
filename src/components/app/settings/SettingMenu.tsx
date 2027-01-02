@@ -5,6 +5,7 @@ import { SettingMenuItem } from '@/application/types';
 import { ReactComponent as AiAppsIcon } from '@/assets/icons/ai.svg';
 import { ReactComponent as MeetingIcon } from '@/assets/icons/ai_meeting.svg';
 import { ReactComponent as ManageDataIcon } from '@/assets/icons/database.svg';
+import { ReactComponent as SitesIcon } from '@/assets/icons/earth.svg';
 import { ReactComponent as ConnectionsIcon } from '@/assets/icons/link.svg';
 import { ReactComponent as ProfileIcon } from '@/assets/icons/person.svg';
 import { ReactComponent as BillingIcon } from '@/assets/icons/settings_credit_card.svg';
@@ -21,6 +22,7 @@ interface SettingMenuProps {
   /** Server-info status and endpoint discovery determine whether the MCP tab is available. */
   showAiApps?: boolean;
   showMeetings?: boolean;
+  showSites?: boolean;
   /** Pending AI app approval requests an owner can answer; a count badge on the MCP tab when above 0. */
   aiAppsPendingRequests?: number;
 }
@@ -31,6 +33,7 @@ function SettingMenu({
   showBilling = false,
   showAiApps = false,
   showMeetings = false,
+  showSites = false,
   aiAppsPendingRequests,
 }: SettingMenuProps) {
   const { t } = useTranslation();
@@ -63,6 +66,15 @@ function SettingMenu({
         label: t('settings.connections.menuLabel'),
         IconComponent: ConnectionsIcon,
       },
+      ...(showSites
+        ? [
+            {
+              value: SettingMenuItem.SITES,
+              label: t('settings.sites.title'),
+              IconComponent: SitesIcon,
+            },
+          ]
+        : []),
       ...(showMeetings
         ? [
             {
@@ -96,7 +108,7 @@ function SettingMenu({
           ]
         : []),
     ];
-  }, [showAiApps, showBilling, showMeetings, t]);
+  }, [showAiApps, showBilling, showMeetings, showSites, t]);
 
   return (
     <div

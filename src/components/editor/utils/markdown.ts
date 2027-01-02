@@ -407,13 +407,6 @@ const rules: Rule[] = [
   },
 ];
 
-function closeHistoryGroup(editor: YjsEditor) {
-  if (!YHistoryEditor.isYHistoryEditor(editor)) return;
-
-  editor.flushLocalChanges();
-  editor.undoManager.stopCapturing();
-}
-
 export const applyMarkdown = (editor: YjsEditor, insertText: string): boolean => {
   if (insertText === '$') return applyMathShortcut(editor);
   const { selection } = editor;
@@ -468,7 +461,7 @@ export const applyMarkdown = (editor: YjsEditor, insertText: string): boolean =>
       // Undo should restore the literal source, including the closing key.
       // Flush both boundaries so fast typing cannot merge with conversion.
       Transforms.insertText(editor, insertText);
-      closeHistoryGroup(editor);
+      YHistoryEditor.closeGroup(editor);
       const start = match.index!;
 
       Transforms.select(editor, {
@@ -491,7 +484,7 @@ export const applyMarkdown = (editor: YjsEditor, insertText: string): boolean =>
       Transforms.collapse(editor, { edge: 'end' });
       // A closing delimiter ends this mark. Keep unrelated active marks.
       if (!rule.transform) editor.removeMark(rule.format);
-      closeHistoryGroup(editor);
+      YHistoryEditor.closeGroup(editor);
       return true;
     } else if (rule.type === 'symbol') {
       const entry = getBlockEntry(editor);

@@ -10,6 +10,7 @@ test('slash picker uses Figma geometry, neutral selection and auto uploads from 
 
   await expect(picker).toHaveCSS('width', '400px');
   await expect(page.getByTestId('file-dropzone').getByRole('button')).toHaveText('Drag & drop a file or click to Browse');
+  await expect(picker.locator('input[type="file"]')).toHaveAttribute('accept', '.jpg,.jpeg,.png,.gif,.webp,.bmp');
   await expect(picker.getByRole('tab')).toHaveCount(3);
   await expect(page.getByTestId('file-dropzone').getByRole('button')).toHaveCSS('height', '264px');
   await expect(picker.getByRole('button', { name: 'Upload', exact: true })).toHaveCount(0);
@@ -534,6 +535,43 @@ test('closing the editor during upload retains the recovery file and permits ret
   await expect(snapshot(page)).toContainText('"retry_local_url":""');
   await expect(block(page).locator('.image-content > img')).toBeVisible();
   await page.reload();
+  await expect(block(page).locator('.image-content > img')).toBeVisible();
+});
+
+test('Full screen opens the local preview and stays open when the upload completes', async ({
+  page,
+  integrationsURL,
+}) => {
+  const saved = new URL('/fixtures/uploaded.png', integrationsURL).href;
+  let finish!: () => void;
+  const waiting = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+
+  await page.route('**/fixtures/upload', async (route) => {
+    await waiting;
+    await route.fulfill({ json: { url: saved } });
+  });
+  await page.goto(new URL(`${fixturePath}?controlled-upload`, integrationsURL).href);
+  await expect(snapshot(page)).toHaveAttribute('data-ready', 'true');
+  await insert(page);
+  await page.locator('input[type=file]').setInputFiles(asset);
+  const preview = page.getByTestId('gallery-preview-image');
+
+  try {
+    await expect(block(page).getByTestId('image-upload-pending')).toBeVisible();
+    await (await more(page)).getByRole('button', { name: 'Full screen', exact: true }).click();
+    await expect(preview).toBeVisible();
+    await expect(preview).toHaveAttribute('src', /^blob:/);
+  } finally {
+    finish();
+  }
+
+  await expect(snapshot(page)).toContainText(saved);
+  await expect(block(page).getByTestId('image-upload-pending')).toHaveCount(0);
+  await expect(preview).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(preview).toHaveCount(0);
   await expect(block(page).locator('.image-content > img')).toBeVisible();
 });
 

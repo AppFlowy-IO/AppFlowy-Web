@@ -9,7 +9,8 @@ import * as api from '@/application/services/js-services/http/meeting-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { traverseBlock } from '@/application/slate-yjs/utils/convert';
 import { createBlock, dataStringTOJson, getBlock, getChildrenArray, getText, initializeDocumentStructure, updateBlockParent } from '@/application/slate-yjs/utils/yjs';
-import { AIMeetingBlockData, BlockType, SubscriptionInterval, SubscriptionPlan, WorkspaceUsageAndLimit, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { AIMeetingBlockData, BlockType, Role, SubscriptionInterval, SubscriptionPlan, WorkspaceUsageAndLimit, YjsEditorKey, YSharedRoot } from '@/application/types';
+import { AuthInternalContext, AuthInternalContextType } from '@/components/app/contexts/AuthInternalContext';
 
 import { applyAudioTranscript, initializeMeetingSections, updateMeetingData } from '../ai-meeting.import';
 import { useAIMeetingImport } from '../useAIMeetingImport';
@@ -23,13 +24,15 @@ const mockT = (key: string) => {
 let mockEditor: YjsEditor;
 let mockWorkspaceId: string;
 let mockHosted: boolean;
+const mockStates = new Map<number, { metadata: string }>();
+const mockAwareness = { clientID: 7, getStates: () => mockStates, on: jest.fn(), off: jest.fn() };
 const mockSubscriptions = jest.fn();
 const mocked = jest.mocked(api);
 let sequence = 0;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
 jest.mock('slate-react', () => ({ useSlateStatic: () => mockEditor }));
-jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ workspaceId: mockWorkspaceId, getSubscriptions: mockSubscriptions }) }));
+jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ workspaceId: mockWorkspaceId, getSubscriptions: mockSubscriptions, awareness: mockAwareness }) }));
 jest.mock('@/components/app/hooks/useServerInfo', () => ({
   useIsOfficialHosted: () => mockHosted,
   useServerHostingMode: () => mockHosted ? 'cloud' : 'self-hosted',
@@ -48,7 +51,8 @@ const usage = (used = 0) => ({ ai_transcription_seconds: used, ai_transcription_
 const file = () => new File(['recording'], 'Weekly_sync_123.mp4');
 const subscriptions = (plan: SubscriptionPlan) => [{ plan, price_cents: 0, currency: 'USD', recurring_interval: SubscriptionInterval.Month }];
 
-function fixture(data: AIMeetingBlockData = {}, initialOptions = {}) {
+function fixture(data: AIMeetingBlockData = {}, initialOptions = {}, role = Role.Owner, workspaceId = mockWorkspaceId) {
+  const auth = { userWorkspaceInfo: { selectedWorkspace: { id: workspaceId, role } } } as AuthInternalContextType;
   const doc = new Y.Doc();
 
   initializeDocumentStructure(doc, false, 'document');
@@ -71,7 +75,10 @@ function fixture(data: AIMeetingBlockData = {}, initialOptions = {}) {
       blockId, data: current, transcriptBlockId, onFinished, ...options,
       isEmptyMeeting: !current.transcript_id && !options.hasTranscript,
     });
-  }, { initialProps: props });
+  }, {
+    initialProps: props,
+    wrapper: ({ children }) => <AuthInternalContext.Provider value={auth}>{children}</AuthInternalContext.Provider>,
+  });
 
   return { ...hook, doc, blockId, onFinished, meeting, transcriptBlockId, readData };
 }
@@ -82,6 +89,7 @@ beforeEach(() => {
   mockSubscriptions.mockReset();
   jest.mocked(readMediaDuration).mockReset();
   localStorage.clear();
+  mockStates.clear();
   mockWorkspaceId = `workspace-${++sequence}`;
   mockHosted = true;
   mockSubscriptions.mockResolvedValue([]);
@@ -282,6 +290,40 @@ describe('Flutter import state and editor integration', () => {
 
     expect(content).toContain('Hello');
     expect(content).not.toContain('ai_meeting_speaker');
+  });
+
+  it('keeps a rejected filename out of shared data and uses the accepted replacement', async () => {
+    mocked.getMeetingUsage.mockResolvedValue({ ...usage(), single_upload_limit: 4 });
+    const { result, readData } = fixture();
+
+    await act(async () => { await result.current.importSource(file()); });
+    expect(result.current.errorCode).toBe('fileTooLarge');
+    expect(mocked.uploadMeetingAudio).not.toHaveBeenCalled();
+    expect(readData().title).toBeUndefined();
+
+    await act(async () => { await result.current.importSource(new File(['ok'], 'Harbor.mp3')); });
+    expect(readData()).toMatchObject({ transcript_id: 'job', title: 'Harbor' });
+  });
+
+  it('keeps the original title until the pending upload is accepted on retry', async () => {
+    mocked.uploadMeetingAudio.mockRejectedValueOnce(new Error('Offline'));
+    const { result, readData } = fixture({ title: translations.document.aiMeeting.titleDefault });
+
+    await act(async () => { await result.current.importSource(file()); });
+    expect(readData().title).toBe(translations.document.aiMeeting.titleDefault);
+    await act(async () => { await result.current.retry(); });
+    expect(readData().title).toBe('Weekly_sync');
+  });
+
+  it('preserves a title a collaborator entered while submission was pending', async () => {
+    const { result, readData, blockId } = fixture();
+
+    mocked.submitMeetingTranscript.mockImplementationOnce(async () => {
+      updateMeetingData(mockEditor, blockId, { title: 'Changed by collaborator' });
+      return { id: 'job', status: 'queued' };
+    });
+    await act(async () => { await result.current.importSource(file()); });
+    expect(readData()).toMatchObject({ title: 'Changed by collaborator', transcript_id: 'job' });
   });
 
   it('preserves custom titles', async () => {
@@ -693,6 +735,33 @@ describe('Flutter quota messages and promotion eligibility', () => {
     expect(mocked.uploadMeetingAudio).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [Role.Member, undefined],
+    [Role.Guest, undefined],
+    [Role.Owner, 'another-workspace'],
+  ] as const)('keeps the upload blocked without offering a plan change for role %s, workspace %s', async (role, id) => {
+    mocked.getMeetingUsage.mockResolvedValue(usage(1000));
+    const { result } = fixture({}, {}, role, id);
+
+    await waitFor(() => expect(result.current.message).toContain('Ask the workspace owner'));
+    expect(result.current.showPromotion).toBe(false);
+    expect(result.current.quotaExceeded).toBe(true);
+    await act(async () => { await result.current.importSource(file()); });
+    expect(mocked.uploadMeetingAudio).not.toHaveBeenCalled();
+  });
+
+  it('does not direct a member to upgrade when a file exceeds the remaining minutes', async () => {
+    jest.mocked(readMediaDuration).mockResolvedValue(1001);
+    const { result } = fixture({}, {}, Role.Member);
+
+    await act(async () => { await result.current.importSource(file()); });
+    await waitFor(() => expect(mockSubscriptions).toHaveBeenCalled());
+    expect(result.current.errorCode).toBe('recordingTooLong');
+    expect(result.current.message).toBe(mockT('document.aiMeeting.import.errors.quotaExceeded'));
+    expect(result.current.showPromotion).toBe(false);
+    expect(mocked.uploadMeetingAudio).not.toHaveBeenCalled();
+  });
+
   it('lets a shorter recording replace one that exceeds the remaining allowance after dismissal', async () => {
     jest.mocked(readMediaDuration).mockResolvedValue(1001);
     const { result } = fixture();
@@ -815,5 +884,72 @@ describe('Flutter quota messages and promotion eligibility', () => {
 
     await waitFor(() => expect(result.current.quotaExceeded).toBe(true));
     expect(result.current.showPromotion).toBe(false);
+  });
+});
+
+describe('concurrent meeting imports', () => {
+  const pending = { transcript_id: 'job', transcription_type: 'audioFile', transcript_writer_id: 19 };
+
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('publishes the importing client with the job and clears it on completion', async () => {
+    let finish!: (response: api.MeetingTranscript) => void;
+
+    mocked.getMeetingTranscript.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const { result, readData } = fixture();
+    let done!: Promise<void>;
+
+    act(() => { done = result.current.importSource(file()); });
+    await waitFor(() => expect(mocked.getMeetingTranscript).toHaveBeenCalledTimes(1));
+    expect(readData()).toMatchObject({ transcript_id: 'job', transcript_writer_id: 7 });
+    await act(async () => { finish({ id: 'job', status: 'completed', text: 'A single copy' }); await done; });
+    expect(readData().transcript_writer_id).toBeUndefined();
+  });
+
+  it('leaves the result to its live writer, including across a brief presence gap', async () => {
+    jest.useFakeTimers();
+    mockStates.set(19, { metadata: '{}' });
+    const { onFinished, unmount } = fixture(pending);
+    const change = () => mockAwareness.on.mock.calls[0][1]();
+
+    expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    mockStates.delete(19);
+    change();
+    await act(async () => { await jest.advanceTimersByTimeAsync(1500); });
+    mockStates.set(19, { metadata: '{}' });
+    change();
+    await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
+    expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    expect(onFinished).not.toHaveBeenCalled();
+    unmount();
+    expect(mockAwareness.off).toHaveBeenCalledWith('change', mockAwareness.on.mock.calls[0][1]);
+  });
+
+  it('recovers a departed writer’s job without a second upload or charge', async () => {
+    jest.useFakeTimers();
+    mockStates.set(19, { metadata: '{}' });
+    const { readData, onFinished } = fixture(pending);
+
+    expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    mockStates.delete(19);
+    mockAwareness.on.mock.calls[0][1]();
+    await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
+    expect(mocked.getMeetingTranscript).toHaveBeenCalledTimes(1);
+    expect(mocked.submitMeetingTranscript).not.toHaveBeenCalled();
+    expect(mocked.uploadMeetingAudio).not.toHaveBeenCalled();
+    expect(onFinished).toHaveBeenCalledTimes(1);
+    expect(readData().transcript_writer_id).toBeUndefined();
+  });
+
+  it('cancels recovery if the shared result arrives during the presence check', async () => {
+    jest.useFakeTimers();
+    const { rerender, blockId, transcriptBlockId, onFinished } = fixture(pending);
+
+    expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    applyAudioTranscript(mockEditor, blockId, transcriptBlockId, { id: 'job', text: 'Already saved', segments: [] });
+    rerender({ readOnly: false, enabled: true, hasTranscript: true });
+    await act(async () => { await jest.advanceTimersByTimeAsync(30000); });
+    expect(mocked.getMeetingTranscript).not.toHaveBeenCalled();
+    expect(onFinished).not.toHaveBeenCalled();
   });
 });

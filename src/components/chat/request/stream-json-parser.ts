@@ -1,10 +1,14 @@
 import { readErrorIdentity, supportedPublicError } from '@/application/errors/error-message';
+import { serverErrorCodes } from '@/application/errors/shared-error-codes';
 
-/** A retryable workspace read keeps the question in the thread and can use its original ID. */
-export function isChatSourceReadFailure(error: unknown): boolean {
-  const reason = supportedPublicError(readErrorIdentity(error).user_error)?.reason;
+/** The server saved the question. Retrying its answer must reuse that question's ID. */
+export function isRetryableAnswerFailure(error: unknown): boolean {
+  const identity = readErrorIdentity(error);
+  const reason = supportedPublicError(identity.user_error)?.reason;
 
-  return reason === 'CHAT_SOURCES_UNAVAILABLE' || reason === 'CHAT_WORKSPACE_SYNC_REQUIRED';
+  if (!reason) return identity.code === serverErrorCodes.AIServiceUnavailable;
+
+  return reason === 'AI_UNAVAILABLE' || reason === 'CHAT_SOURCES_UNAVAILABLE' || reason === 'CHAT_WORKSPACE_SYNC_REQUIRED';
 }
 
 export interface ExtractedJsonObject {

@@ -27,8 +27,10 @@ const calendar = new Calendar(document.getElementById('calendar')!, {
   dayHeaders: false,
   height: 'auto',
   editable: true,
+  eventResizableFromStart: true,
   eventDisplay: 'block',
   events: [
+    { id: 'shift', title: 'Shift', start: '2026-11-03', end: '2026-11-06' },
     { id: 'post', title: 'Customer story: Hooli', start: '2026-11-14T12:00:00' },
     { id: 'review', title: 'Monthly review', start: '2026-11-29' },
   ],

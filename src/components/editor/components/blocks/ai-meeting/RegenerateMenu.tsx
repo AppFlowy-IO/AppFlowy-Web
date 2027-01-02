@@ -80,6 +80,7 @@ export const RegenerateMenu = memo(({
 }: RegenerateMenuProps) => {
   const { t } = useTranslation();
   const isInitialGeneration = action === 'generate';
+  const disabled = isRegenerating || Boolean(disabledReason);
   const generateLabel = compact ? 'document.aiMeeting.aiSummary' : 'document.aiMeeting.generateSummary';
   const actionLabel = isInitialGeneration ? generateLabel : 'document.aiMeeting.regenerate.regenerate';
   const ActionIcon = isInitialGeneration ? SummaryIcon : RegenerateIcon;
@@ -97,11 +98,16 @@ export const RegenerateMenu = memo(({
       }}
     >
       <MeetingActionHint reason={disabledReason}>
-        <div className={cn('relative inline-flex shrink-0 items-stretch', isInitialGeneration ? 'h-10 rounded-full bg-fill-theme-thick' : 'h-8 rounded-lg', isRegenerating && 'opacity-60')}>
+        <div className={cn(
+          'relative inline-flex shrink-0 items-stretch',
+          isInitialGeneration ? 'h-10 rounded-full' : 'h-8 rounded-lg',
+          isInitialGeneration && !disabled && 'bg-fill-theme-thick',
+          isRegenerating && 'opacity-60'
+        )}>
           <Button
             type='button'
             variant={isInitialGeneration ? 'default' : 'ghost'}
-            disabled={isRegenerating || Boolean(disabledReason)}
+            disabled={disabled}
             onClick={onRegenerate}
             className={cn('h-full gap-1.5 rounded-r-none py-0 text-sm font-medium leading-5 focus-visible:ring-2 focus-visible:ring-border-theme-thick/50', isInitialGeneration ? 'rounded-l-full pl-4 pr-3' : 'rounded-l-lg pl-3 pr-[10px]')}
           >
@@ -118,11 +124,11 @@ export const RegenerateMenu = memo(({
             <Button
               type='button'
               variant={isInitialGeneration ? 'default' : 'ghost'}
-              disabled={isRegenerating || Boolean(disabledReason)}
+              disabled={disabled}
               aria-label={t('document.aiMeeting.regenerate.menuLabel')}
               className={cn('relative h-full rounded-l-none py-0 focus-visible:ring-2 focus-visible:ring-border-theme-thick/50', isInitialGeneration ? 'rounded-r-full pl-3 pr-4 data-[state=open]:bg-fill-theme-thick-hover' : 'rounded-r-lg pl-1.5 pr-2 text-icon-secondary data-[state=open]:bg-fill-content-hover')}
             >
-              <span aria-hidden className={cn('pointer-events-none absolute inset-y-0 left-0 w-px', isInitialGeneration ? 'bg-text-on-fill' : 'bg-border-primary')} />
+              <span aria-hidden className={cn('pointer-events-none absolute inset-y-0 left-0 w-px', isInitialGeneration && !disabled ? 'bg-text-on-fill' : 'bg-border-primary')} />
               <ArrowDownIcon aria-hidden className='h-5 w-3 [&_[stroke]]:stroke-current' />
             </Button>
           </DropdownMenuTrigger>

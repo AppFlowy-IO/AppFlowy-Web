@@ -284,6 +284,8 @@
   "newCalendarText": "新日历",
   "newBoardText": "新建看板",
   "chat": {
+    "noSavedAnswer": "这个问题没有已保存的回答。",
+    "retryAnswer": "重新回答",
     "sendSelected": "发送所选内容",
     "sourceReferences": {
       "textOnly": "你可以使用当前来源发送这个问题。",
@@ -516,6 +518,7 @@
     "invitedMember": "成员（已邀请）"
   },
   "button": {
+    "search": "搜索",
     "ok": "OK",
     "confirm": "确认",
     "done": "完成",
@@ -600,7 +603,55 @@
       "instruction4": "完成注册后，点击下面的按钮："
     }
   },
+  "meetings": {
+    "attendees": "参会人",
+    "createdTime": "创建时间",
+    "title": "会议",
+    "newMeeting": "新建会议",
+    "upcoming": "即将开始的日程",
+    "recent": "会议笔记",
+    "filedIn": "所在位置",
+    "prepare": "创建会议笔记",
+    "join": "加入会议",
+    "connect": "连接日历，查看即将开始的会议并提前准备笔记。",
+    "noUpcoming": "未来 7 天内没有会议。",
+    "refresh": "刷新会议",
+    "settings": "会议笔记设置",
+    "calendarError": "部分日历未能刷新。请重试以查看最新会议。",
+    "noteError": "无法加载最近的会议笔记。",
+    "meetingNoteDatabase": "会议笔记",
+    "editedTime": "最后编辑时间",
+    "editedBy": "最后编辑者",
+    "createdBy": "创建者",
+    "visitedTime": "上次访问时间",
+    "today": "今天",
+    "yesterday": "昨天",
+    "search": "搜索会议笔记",
+    "relative": "相对日期",
+    "month": "月",
+    "none": "无",
+    "emptyValue": "空",
+    "sources": "会议数据库",
+    "allSources": "全部会议数据库",
+    "openPrivate": "打开我的会议",
+    "openDatabase": "打开会议数据库",
+    "unavailableSource": "数据库不可用",
+    "emptyNotes": "还没有会议笔记。请选择“新建会议”或在关联的会议数据库中添加一行。",
+    "setupError": "无法设置“我的会议”。",
+    "noResults": "没有匹配的会议笔记。",
+    "syncError": "无法同步会议数据库和视图设置。",
+    "trashError": "无法将此会议移至回收站。",
+    "moveToTrash": "移至回收站",
+    "moveToTrashPrompt": "要将此会议及其笔记移至回收站吗？",
+    "actionError": "无法打开此会议。请刷新后重试。",
+    "linkFailed": "笔记已保存，但未能更新会议快捷方式。",
+    "savedWithoutOpening": "新会议笔记已保存。请先完成当前行的编辑，再切换笔记。",
+    "unavailable": "此工作区无法使用会议功能。"
+  },
   "settings": {
+    "connections": {
+      "menuLabel": "连接"
+    },
     "title": "设置",
     "popupMenuItem": {
       "settings": "设置",
@@ -1550,6 +1601,22 @@
       "filterModeTitle": "模式"
     },
     "conditionalColor": {
+      "addCondition": "添加条件",
+      "addGroup": "添加条件组",
+      "removeCondition": "移除条件",
+      "removeGroup": "移除条件组",
+      "all": "满足全部条件（且）",
+      "any": "满足任一条件（或）",
+      "and": "且",
+      "or": "或",
+      "duplicateRule": "复制规则",
+      "requiresPro": "需要专业版",
+      "proHint": "使用专业版可通过“且”或“或”组合条件。",
+      "locked": "升级至专业版后即可编辑或复制此规则。",
+      "askOwner": "请联系工作区所有者升级至专业版以组合条件。",
+      "checkFailed": "无法检查权限。重试",
+      "conditionLimit": "此规则已达到上限。请移除条件或减少条件组的嵌套层级。",
+      "checking": "正在检查权限…",
       "name": "条件着色",
       "empty": "为符合条件的行着色，例如已逾期的任务。",
       "order": "如果一行符合多条规则，则以最上方的规则为准。",
@@ -1676,6 +1743,10 @@
     },
     "menuName": "文档",
     "aiMeeting": {
+      "generate": {
+        "success": "摘要已生成",
+        "failed": "生成摘要失败"
+      },
       "openInAppFlowy": "在 AppFlowy 中打开",
       "transcriptionOptions": "转录选项",
       "startInBrowser": "在浏览器中开始",
@@ -1701,6 +1772,7 @@
         "summarySuccess": "摘要已复制到剪贴板",
         "notesSuccess": "笔记已复制到剪贴板",
         "transcriptSuccess": "转录已复制到剪贴板",
+        "awaitingTranscript": "第一段转录内容保存后即可复制。",
         "noContent": "没有可复制的内容"
       },
       "regenerate": {
@@ -2127,6 +2199,7 @@
     "github": "在 GitHub 查看"
   },
   "search": {
+    "sidebarSearchIcon": "搜索并快速跳转到页面",
     "label": "搜索",
     "placeholder": {
       "actions": "搜索操作..."

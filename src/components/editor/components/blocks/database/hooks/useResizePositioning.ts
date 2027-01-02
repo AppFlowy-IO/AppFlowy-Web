@@ -30,6 +30,10 @@ export const useResizePositioning = ({ editor, node }: UseResizePositioningProps
       const rect = scrollContainer.getBoundingClientRect();
       const blockRect = dom.getBoundingClientRect();
 
+      // A hidden block has no editor bounds. Keep the last usable gutters
+      // until the observer reports its visible size again.
+      if (!rect.width || !blockRect.width) return;
+
       const offsetLeft = blockRect.left - rect.left;
       const offsetRight = rect.right - blockRect.right;
 
@@ -43,6 +47,8 @@ export const useResizePositioning = ({ editor, node }: UseResizePositioningProps
     const resizeObserver = new ResizeObserver(onResize);
 
     resizeObserver.observe(scrollContainer);
+    // Switching page widths can resize the block inside a fixed scroller.
+    resizeObserver.observe(dom);
 
     return () => {
       resizeObserver.disconnect();

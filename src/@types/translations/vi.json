@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "Chưa lưu câu trả lời nào cho câu hỏi này.",
+    "retryAnswer": "Thử trả lời lại"
+  },
   "board": {
     "mobile": {
       "showGroup": "Hiển thị nhóm",
@@ -467,6 +471,22 @@
       "selectProperty": "Chọn thuộc tính"
     },
     "conditionalColor": {
+      "addCondition": "Thêm điều kiện",
+      "addGroup": "Thêm nhóm",
+      "removeCondition": "Xóa điều kiện",
+      "removeGroup": "Xóa nhóm",
+      "all": "Khớp tất cả (VÀ)",
+      "any": "Khớp ít nhất một điều kiện (HOẶC)",
+      "and": "VÀ",
+      "or": "HOẶC",
+      "duplicateRule": "Nhân đôi quy tắc",
+      "requiresPro": "Cần gói Pro",
+      "proHint": "Kết hợp các điều kiện bằng VÀ hoặc HOẶC trong gói Pro.",
+      "locked": "Nâng cấp lên Pro để chỉnh sửa hoặc nhân đôi quy tắc này.",
+      "askOwner": "Hãy đề nghị chủ sở hữu không gian làm việc nâng cấp lên Pro để kết hợp các điều kiện.",
+      "checkFailed": "Không thể kiểm tra quyền truy cập. Thử lại",
+      "conditionLimit": "Quy tắc này đã đạt giới hạn. Hãy xóa một điều kiện hoặc giảm số cấp nhóm lồng nhau.",
+      "checking": "Đang kiểm tra quyền truy cập…",
       "name": "Màu theo điều kiện",
       "empty": "Tô màu các hàng đáp ứng điều kiện, chẳng hạn như nhiệm vụ quá hạn.",
       "order": "Nếu một hàng khớp với nhiều quy tắc, quy tắc trên cùng sẽ được áp dụng.",

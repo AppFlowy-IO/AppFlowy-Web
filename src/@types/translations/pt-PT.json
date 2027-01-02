@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "Não foi guardada nenhuma resposta a esta pergunta.",
+    "retryAnswer": "Voltar a tentar responder"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Eu",
   "welcomeText": "Bem vindo ao @:appName",
@@ -563,6 +567,22 @@
       "selectProperty": "Escolha uma propriedade"
     },
     "conditionalColor": {
+      "addCondition": "Adicionar condição",
+      "addGroup": "Adicionar grupo",
+      "removeCondition": "Remover condição",
+      "removeGroup": "Remover grupo",
+      "all": "Cumprir todas (E)",
+      "any": "Cumprir pelo menos uma (OU)",
+      "and": "E",
+      "or": "OU",
+      "duplicateRule": "Duplicar regra",
+      "requiresPro": "Requer o plano Pro",
+      "proHint": "Com o plano Pro, combine condições com os operadores E e OU.",
+      "locked": "Mude para o plano Pro para editar ou duplicar esta regra.",
+      "askOwner": "Para combinar condições, peça ao proprietário do espaço de trabalho que mude para o plano Pro.",
+      "checkFailed": "Não foi possível verificar o acesso. Tentar novamente",
+      "conditionLimit": "Esta regra atingiu o limite. Remova uma condição ou reduza os níveis de grupos aninhados.",
+      "checking": "A verificar o acesso…",
       "name": "Cor condicional",
       "empty": "Dê cor às linhas que cumprem uma condição, como as tarefas em atraso.",
       "order": "Se uma linha cumprir várias regras, aplica-se a primeira da lista.",

@@ -7,6 +7,7 @@ import {
   isMeetingSettingsUnsupported,
   subscribeMeetingSettingsSupport,
 } from '@/application/integrations/meeting-settings';
+import { isLegacyPublicationOwner } from '@/application/publication-access';
 import { getMcpServerStatus } from '@/application/services/domains/mcp';
 import { Role, SettingMenuItem } from '@/application/types';
 import { useCurrentWorkspaceId, useIsOfficialHosted, useUserWorkspaceInfo } from '@/components/app/app.hooks';
@@ -23,6 +24,7 @@ import { Progress } from '@/components/ui/progress';
 import { getCloudBaseURL } from '@/utils/cloud-base-url';
 import { canManageWorkspaceBilling } from '@/utils/subscription';
 
+const PublishManage = lazy(() => import('@/components/app/publish-manage/PublishManage'));
 const MeetingNotesPanel = lazy(() => import('@/components/app/settings/MeetingNotesPanel'));
 const ConnectionsPanel = lazy(() =>
   import('@/components/app/settings/ConnectionsPanel').then((module) => ({ default: module.ConnectionsPanel }))
@@ -58,6 +60,13 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
     () => userWorkspaceInfo?.workspaces.find((workspace) => workspace.id === workspaceId),
     [userWorkspaceInfo?.workspaces, workspaceId]
   );
+  // PublishManage checks the server's page and site permissions before enabling edits.
+  const waitingForWorkspace = !userWorkspaceInfo;
+  const showSites =
+    userWorkspaceInfo?.selectedWorkspace?.id === workspaceId &&
+    (currentWorkspace?.role === Role.Owner ||
+      currentWorkspace?.role === Role.Member ||
+      isLegacyPublicationOwner(currentWorkspace, currentUser?.uid));
   const settingsUnsupported = useSyncExternalStore(subscribeMeetingSettingsSupport, isMeetingSettingsUnsupported);
   const meetingScope = JSON.stringify([getCloudBaseURL(), workspaceId, userWorkspaceInfo?.userId]);
   const [editingScope, setEditingScope] = useState<string>();
@@ -96,6 +105,10 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
   }, [selectedItem, checkingMeetings, showMeetings]);
 
   useEffect(() => {
+    if (!showSites && selectedItem === SettingMenuItem.SITES) setSelectedItem(SettingMenuItem.ACCOUNT);
+  }, [selectedItem, showSites]);
+
+  useEffect(() => {
     if (!showBilling && (selectedItem === SettingMenuItem.PLAN || selectedItem === SettingMenuItem.BILLING)) {
       setSelectedItem(SettingMenuItem.ACCOUNT);
     }
@@ -111,17 +124,21 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
   useEffect(() => {
     const item = search.get('setting');
 
+    if (item === SettingMenuItem.SITES && waitingForWorkspace) return;
     if (item) {
       const requested = Object.values(SettingMenuItem).find((value) => value === item) ?? SettingMenuItem.ACCOUNT;
 
-      setSelectedItem(requested === SettingMenuItem.AI_APPS && aiAppsMissing ? SettingMenuItem.ACCOUNT : requested);
+      const unavailable =
+        (requested === SettingMenuItem.AI_APPS && aiAppsMissing) || (requested === SettingMenuItem.SITES && !showSites);
+
+      setSelectedItem(unavailable ? SettingMenuItem.ACCOUNT : requested);
       onRequestOpen?.();
       setSearch((prev) => {
         prev.delete('setting');
         return prev;
       });
     }
-  }, [search, setSearch, onRequestOpen, aiAppsMissing]);
+  }, [search, setSearch, onRequestOpen, aiAppsMissing, showSites, waitingForWorkspace]);
 
   const handleImport = useCallback(() => {
     // Reuse the workspace importer after closing Settings so only one dialog owns focus.
@@ -150,6 +167,7 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
         showBilling={showBilling}
         showAiApps={showAiApps}
         showMeetings={showMeetings}
+        showSites={showSites}
         aiAppsPendingRequests={aiAppsPendingRequests}
       />
       <div className='flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden'>
@@ -157,6 +175,13 @@ export function SettingsDialog({ open, onClose, onRequestOpen }: SettingsDialogP
         {selectedItem === SettingMenuItem.PROFILE && <ProfilePanel />}
         {selectedItem === SettingMenuItem.MEMBERS && <MembersPanel />}
         {selectedItem === SettingMenuItem.MANAGE_DATA && <ManageDataPanel onImport={handleImport} />}
+        {open && showSites && selectedItem === SettingMenuItem.SITES && (
+          <Suspense fallback={<PanelFallback label={t('settings.sites.title')} />}>
+            <div className='appflowy-scroller flex-1 overflow-y-auto px-8 py-6'>
+              <PublishManage onClose={onClose} />
+            </div>
+          </Suspense>
+        )}
         {editingMeetings && showMeetings && workspaceId && (
           <Suspense fallback={<Progress variant='primary' />}>
             <MeetingNotesPanel

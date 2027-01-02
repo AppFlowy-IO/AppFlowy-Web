@@ -393,6 +393,8 @@
   "newCalendarText": "新しいカレンダー",
   "newBoardText": "新しいボード",
   "chat": {
+    "noSavedAnswer": "この質問への回答は保存されていません。",
+    "retryAnswer": "回答を再試行",
     "newChat": "AIチャット",
     "inputMessageHint": "AppFlowy AIに質問",
     "inputLocalAIMessageHint": "AppFlowy ローカルAIに質問",
@@ -874,6 +876,26 @@
     }
   },
   "meetings": {
+    "meetingNoteDatabase": "議事録",
+    "editedTime": "最終更新日時",
+    "editedBy": "最終更新者",
+    "createdBy": "作成者",
+    "visitedTime": "最終閲覧日時",
+    "today": "今日",
+    "yesterday": "昨日",
+    "search": "議事録を検索",
+    "relative": "相対日付",
+    "month": "月",
+    "none": "なし",
+    "emptyValue": "空欄",
+    "sources": "会議データベース",
+    "allSources": "すべての会議データベース",
+    "openPrivate": "自分の会議を開く",
+    "openDatabase": "会議データベースを開く",
+    "unavailableSource": "利用できないデータベース",
+    "noResults": "該当する議事録がありません。",
+    "syncError": "会議データベースとビューの設定を同期できませんでした。",
+    "trashError": "この会議をゴミ箱に移動できませんでした。",
     "emptyNotes": "議事録はまだありません。「新しい会議」を選択するか、リンクされた会議データベースに行を追加してください。",
     "setupError": "自分の会議データベースを設定できませんでした。",
     "attendees": "参加者",
@@ -2717,6 +2739,22 @@
       "fullPage": "全画面"
     },
     "conditionalColor": {
+      "addCondition": "条件を追加",
+      "addGroup": "グループを追加",
+      "removeCondition": "条件を削除",
+      "removeGroup": "グループを削除",
+      "all": "すべての条件に一致（かつ）",
+      "any": "いずれかの条件に一致（または）",
+      "and": "かつ",
+      "or": "または",
+      "duplicateRule": "ルールを複製",
+      "requiresPro": "Pro が必要です",
+      "proHint": "Pro では「かつ」や「または」で条件を組み合わせられます。",
+      "locked": "このルールを編集または複製するには Pro にアップグレードしてください。",
+      "askOwner": "条件を組み合わせるには、ワークスペースのオーナーに Pro へのアップグレードを依頼してください。",
+      "checkFailed": "権限を確認できませんでした。再試行",
+      "conditionLimit": "このルールは上限に達しました。条件を削除するかグループの階層を減らしてください。",
+      "checking": "権限を確認中…",
       "name": "条件付き色分け",
       "empty": "期限切れのタスクなど、条件に一致する行に色を付けます。",
       "order": "行が複数のルールに一致する場合は、一番上のルールが優先されます。",
@@ -2840,6 +2878,10 @@
     },
     "menuName": "ドキュメント",
     "aiMeeting": {
+      "generate": {
+        "success": "要約を生成しました",
+        "failed": "要約を生成できませんでした"
+      },
       "openInAppFlowy": "AppFlowy で開く",
       "transcriptionOptions": "文字起こしのオプション",
       "startInBrowser": "ブラウザーで開始",
@@ -2956,6 +2998,7 @@
         "summarySuccess": "要約をクリップボードにコピーしました",
         "notesSuccess": "メモをクリップボードにコピーしました",
         "transcriptSuccess": "文字起こしをクリップボードにコピーしました",
+        "awaitingTranscript": "最初の区間が保存されると、文字起こしをコピーできます。",
         "noContent": "コピーする内容がありません"
       },
       "regenerate": {

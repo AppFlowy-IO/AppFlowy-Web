@@ -9,6 +9,7 @@ import { useActiveRowPage } from '@/application/row-document/row-page-state';
 import { ViewLayout } from '@/application/types';
 import { isDatabaseContainer, isDatabaseLayout, resolveActiveDatabaseViewId } from '@/application/view-utils';
 import { ReactComponent as Logo } from '@/assets/icons/logo.svg';
+import Help from '@/components/_shared/help/Help';
 import { findView } from '@/components/_shared/outline/utils';
 import { useAppOutline, useAppView, useAppViewId, useCurrentWorkspaceId } from '@/components/app/app.hooks';
 import { DATABASE_TAB_VIEW_ID_QUERY_PARAM } from '@/components/app/hooks/resolveSidebarSelectedViewId';
@@ -121,6 +122,8 @@ function RightMenu() {
       )}
       {actionViewId && <MoreActions viewId={actionViewId} activeViewId={activeViewId} rowId={rowPageRowId} />}
 
+      {/* Keep Help clear of database cells, including while the route is missing from the outline. */}
+      {routeViewId && <Help inHeader={isDatabasePage || !routeView} />}
       <Divider orientation={'vertical'} className={'mx-2'} flexItem />
       <Tooltip title={t('publish.downloadApp')}>
         <button onClick={() => openOrDownload()}>

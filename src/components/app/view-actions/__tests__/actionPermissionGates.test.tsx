@@ -59,7 +59,7 @@ jest.mock('sonner', () => ({
 
 jest.mock('@/components/ui/dropdown-menu', () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  DropdownMenuContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DropdownMenuContent: ({ children }: { children: ReactNode }) => <div role='menu'>{children}</div>,
   DropdownMenuGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DropdownMenuItem: ({
     children,
@@ -397,6 +397,42 @@ describe('view action permission gates', () => {
       expect(screen.queryByTestId('space-action-delete')).toBeNull();
     }
   );
+
+  it('remeasures the menu after the loading row expands into space actions', () => {
+    mockUseViewActionPermissions.mockReturnValue({
+      canCreateViewActions: false,
+      canManageViewActions: false,
+      hasLoadedViewActionPermissions: true,
+      isLoadingViewActionPermissions: false,
+    });
+    mockUseSpaceActionPermissions.mockReturnValue({
+      canOpenManageSpace: false,
+      hasLoadedSpaceActionPermissions: false,
+      isLoadingSpaceActionPermissions: true,
+    });
+    const menu = () => (
+      <ViewActionsPopover view={mockSpaceView} popoverType={{ category: 'space', type: 'more' }} open>
+        <button type='button'>trigger</button>
+      </ViewActionsPopover>
+    );
+
+    const { rerender } = render(menu());
+    const loading = screen.getByRole('menu');
+
+    expect(screen.getByTestId('space-action-permission-loading')).toBeTruthy();
+    mockUseSpaceActionPermissions.mockReturnValue({
+      canOpenManageSpace: true,
+      hasLoadedSpaceActionPermissions: true,
+      isLoadingSpaceActionPermissions: false,
+    });
+    rerender(menu());
+    const ready = screen.getByRole('menu');
+
+    expect(ready).not.toBe(loading);
+    expect(screen.getByTestId('space-action-delete')).toBeTruthy();
+    rerender(menu());
+    expect(screen.getByRole('menu')).toBe(ready);
+  });
 
   it('shows owner actions for canonical owners even without generic view-management permission', () => {
     mockUseViewActionPermissions.mockReturnValue({

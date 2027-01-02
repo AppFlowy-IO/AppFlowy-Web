@@ -195,8 +195,13 @@ function handlePlainTextPaste(editor: ReactEditor, text: string): boolean {
       return handleURLPaste(editor, pastedText);
     }
 
-    // Check if it's Markdown (even for single line)
-    if (detectMarkdown(text)) {
+    // A dash pasted into a sentence is punctuation. Keep list detection
+    // for pastes at the start of a block and for multiline lists.
+    const start = editor.selection && Range.start(editor.selection);
+    const inlineDash = start && lines.length === 1 && /^[ \t]*[–—][ \t]/.test(text) &&
+      !Editor.isStart(editor, start, Path.parent(start.path));
+
+    if (!inlineDash && detectMarkdown(text)) {
       return handleMarkdownPaste(editor, text);
     }
 

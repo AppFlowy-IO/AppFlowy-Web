@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { type FC, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 
 import { UserService, WorkspaceService } from '@/application/services/domains';
@@ -6,7 +6,7 @@ import { defaultConfig } from '@/application/services/js-services/http/cloud-con
 import { buildLoginUrl, isAuthPath } from '@/application/session/sign_in';
 import { invalidToken } from '@/application/session/token';
 import { UserWorkspaceInfo } from '@/application/types';
-import { determineErrorType, ErrorType } from '@/application/utils/error-utils';
+import { type AppError, determineErrorType, ErrorType } from '@/application/utils/error-utils';
 import { AFConfigContext } from '@/components/main/app.hooks';
 import { Log } from '@/utils/log';
 
@@ -15,7 +15,7 @@ import { AuthInternalContext, AuthInternalContextType } from '../contexts/AuthIn
 import { useServerInfo } from '../hooks/useServerInfo';
 
 interface AppAuthLayerProps {
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
 const RETRY_WORKSPACE_INFO_DELAY_MS = 5000;
@@ -25,9 +25,7 @@ const REVALIDATE_WORKSPACE_INFO_MIN_AGE_MS = 30_000;
 
 type LoadWorkspaceInfoOptions = { force?: boolean };
 
-function isRetryableWorkspaceInfoError(error: Error): boolean {
-  const appError = determineErrorType(error);
-
+function isRetryableWorkspaceInfoError(appError: AppError): boolean {
   return (
     appError.type === ErrorType.NetworkError ||
     appError.type === ErrorType.ServerError ||
@@ -53,7 +51,7 @@ function isRetryableWorkspaceInfoError(error: Error): boolean {
 // First layer: Authentication and service initialization
 // Handles user authentication, workspace info, and service setup
 // Does not depend on workspace ID - establishes basic authentication context
-export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
+export const AppAuthLayer: FC<AppAuthLayerProps> = ({ children }) => {
   const context = useContext(AFConfigContext);
   const hasConfigContext = context !== undefined;
   const isAuthenticated = context?.isAuthenticated;
@@ -62,7 +60,7 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
   const params = useParams();
 
   const [userWorkspaceInfo, setUserWorkspaceInfo] = useState<UserWorkspaceInfo | undefined>(undefined);
-  const [workspaceInfoError, setWorkspaceInfoError] = useState<Error | undefined>(undefined);
+  const [workspaceInfoError, setWorkspaceInfoError] = useState<AppError | undefined>(undefined);
   const serverInfo = useServerInfo(!!isAuthenticated, defaultConfig.baseURL);
   const enablePageHistory = serverInfo.info?.enable_page_history ??
     (serverInfo.status === 'unavailable' || serverInfo.status === 'unsupported' ? true : undefined);
@@ -116,7 +114,8 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
         Log.error('[AppAuthLayer] Failed to load workspace info:', e);
 
         if (workspaceInfoRequestIdRef.current === requestId) {
-          setWorkspaceInfoError(e instanceof Error ? e : new Error(String(e)));
+          // The HTTP adapter can reject with a structured object. Stringifying it loses the retry policy.
+          setWorkspaceInfoError(determineErrorType(e));
         }
 
         return undefined;
@@ -204,7 +203,8 @@ export const AppAuthLayer: React.FC<AppAuthLayerProps> = ({ children }) => {
     let cancelled = false;
 
     const retry = () => {
-      if (cancelled) return;
+      // Keep the error visible until reconnect. The manual retry remains available for local networks.
+      if (cancelled || navigator.onLine === false) return;
       void loadUserWorkspaceInfo();
     };
 

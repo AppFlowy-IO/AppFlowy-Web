@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { Fragment, memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getBreadcrumbVerificationTarget } from '@/application/page-verification/breadcrumb';
@@ -28,33 +28,57 @@ export function Breadcrumb({ crumbs: path, toView, variant }: BreadcrumbProps) {
   const openPage = path[path.length - 1];
   // No list shows the view of a dashboard widget. When it is the open page itself, the
   // last crumb is its database, and that one stays a link.
-  const crumbs = useMemo(() => path.filter((view) => !isDashboardOwnedView(view)), [path]);
+  const crumbs = useMemo(
+    () => path.filter((view) => !view.extra?.is_hidden_space && !isDashboardOwnedView(view)),
+    [path]
+  );
   const renderCrumb = useMemo(() => {
     const tailCount = getPlatform().isMobile ? 1 : 2;
     const verifiedPage = getBreadcrumbVerificationTarget(crumbs);
-    const renderItem = (crumb: View, disableClick: boolean) => (
-      <>
-        <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} disableClick={disableClick}>
-          {crumb !== verifiedPage && <BreadcrumbMark crumbs={crumbs} crumb={crumb} variant={variant} />}
-        </BreadcrumbItem>
-        {/* The bar of a phone has no room for it: there it stands below the title. */}
-        {crumb === verifiedPage && !inPhoneLayout && <BreadcrumbStatus crumbs={crumbs} variant={variant} />}
-      </>
-    );
+    const longPath = crumbs.length > tailCount + 1;
 
-    if (crumbs.length > tailCount + 1) {
-      const firstCrumb = crumbs[0];
-      const lastCrumbs = crumbs.slice(-tailCount);
+    // Reserve room for short parents beside a long chat title. Cap longer names so
+    // the current page still fits when the path has two visible ancestors.
+    const ancestorWidth = crumbs.length === 2 ? 'max-w-[40cqw]' : 'max-w-[22cqw]';
+
+    // Comments and other side panels can leave very little of a wide window for the path.
+    // Keep the current page inline while it fits, then leave the whole path in the dialog.
+    const hideAncestor = '[@container_path_(max-width:319px)]:hidden';
+    const hideCurrent = crumbs.length > 1 && '[@container_path_(max-width:119px)]:hidden';
+    const items = crumbs.map((crumb, index) => {
+      if (longPath && index > 0 && index < crumbs.length - tailCount) return null;
+      const isLast = index === crumbs.length - 1;
 
       return (
-        <>
-          {firstCrumb.extra?.is_hidden_space ? null : (
-            <div className={'flex min-w-0 items-center gap-2 truncate text-text-primary'}>
-              {renderItem(firstCrumb, true)}
-              <RightIcon className={'h-5 w-5 shrink-0'} />
-            </div>
-          )}
-          <div className={'flex min-w-0 shrink-0 items-center gap-2 truncate text-text-primary'}>
+        <Fragment key={crumb.view_id}>
+          <div
+            className={cn(
+              'flex min-w-0 items-center',
+              longPath || isLast ? 'text-text-primary' : 'text-text-secondary',
+              isLast ? hideCurrent : ['shrink-0', ancestorWidth, hideAncestor]
+            )}
+          >
+            <BreadcrumbItem crumb={crumb} toView={toView} variant={variant} disableClick={crumb === openPage}>
+              {crumb !== verifiedPage && <BreadcrumbMark crumbs={crumbs} crumb={crumb} variant={variant} />}
+            </BreadcrumbItem>
+          </div>
+          {/* A tab's verification belongs to its database and stays available when the parent name folds away. */}
+          {crumb === verifiedPage && !inPhoneLayout && <BreadcrumbStatus crumbs={crumbs} variant={variant} />}
+          {!isLast && <RightIcon className={cn('h-5 w-5 shrink-0', hideAncestor)} />}
+        </Fragment>
+      );
+    });
+
+    return (
+      <>
+        {items[0]}
+        {crumbs.length > 1 && (
+          <div
+            className={cn(
+              'shrink-0 items-center gap-2 text-text-primary',
+              longPath ? 'flex' : 'hidden [@container_path_(max-width:319px)]:flex'
+            )}
+          >
             <Button
               variant='ghost'
               size='icon-sm'
@@ -62,47 +86,16 @@ export function Breadcrumb({ crumbs: path, toView, variant }: BreadcrumbProps) {
               aria-label={t('breadcrumbs.label')}
               aria-haspopup='dialog'
               aria-expanded={openMore}
-              onClick={() => {
-                setOpenMore(true);
-              }}
+              onClick={() => setOpenMore(true)}
             >
               <MoreIcon className={'h-5 w-5 shrink-0'} />
             </Button>
-
-            <RightIcon className={'h-5 w-5 shrink-0'} />
+            <RightIcon className={cn('h-5 w-5 shrink-0', hideCurrent)} />
           </div>
-          {lastCrumbs.map((crumb, index) => {
-            const key = `${crumb.view_id}-${index}`;
-
-            return (
-              <div className={'flex min-w-0 items-center gap-2 truncate text-text-primary'} key={key}>
-                {renderItem(crumb, crumb === openPage)}
-                {index === lastCrumbs.length - 1 ? null : <RightIcon className={'h-5 w-5 shrink-0'} />}
-              </div>
-            );
-          })}
-        </>
-      );
-    }
-
-    return crumbs?.map((crumb, index) => {
-      const isLast = index === crumbs.length - 1;
-      const key = `${crumb.view_id}-${index}`;
-
-      if (crumb.extra?.is_hidden_space) {
-        return null;
-      }
-
-      return (
-        <div
-          className={`${isLast ? 'text-text-primary' : 'text-text-secondary'} flex min-w-0 items-center gap-2 truncate`}
-          key={key}
-        >
-          {renderItem(crumb, crumb === openPage)}
-          {!isLast && <RightIcon className={'h-5 w-5 shrink-0'} />}
-        </div>
-      );
-    });
+        )}
+        {items.slice(1)}
+      </>
+    );
   }, [crumbs, inPhoneLayout, openPage, toView, variant, openMore, t]);
 
   return (

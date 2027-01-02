@@ -320,6 +320,32 @@ describe('a published page that answers slowly', () => {
     expect(pageList()).toBeTruthy();
   });
 
+  it('shows one error when a published sidebar link becomes unavailable and keeps the open page', async () => {
+    const answers = delay('slow');
+
+    await openSite('/docs/guide');
+    await chooseInSidebar('Slow page');
+    await answers[0].fail();
+    expect(shownUrl()).toBe('/docs/guide');
+    expect(notify.error).toHaveBeenCalledTimes(1);
+    expect(notify.error).toHaveBeenCalledWith('userError.PAGE_OPEN_PROBLEM');
+
+    await chooseInSidebar('News');
+    expect(shownUrl()).toBe('/docs/news');
+    expect(notify.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a sidebar failure after the reader follows another link', async () => {
+    const answers = delay('slow');
+
+    await openSite('/docs/guide');
+    await chooseInSidebar('Slow page');
+    await chooseInSidebar('News');
+    await answers[0].fail();
+    expect(shownUrl()).toBe('/docs/news');
+    expect(notify.error).not.toHaveBeenCalled();
+  });
+
   it('reports a failure only while the reader still waits for it', async () => {
     const answers = delay('slow');
     const openParent = () => fireEvent.click(screen.getByTestId('breadcrumb-item-slow-page'));

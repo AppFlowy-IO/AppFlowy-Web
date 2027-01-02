@@ -135,6 +135,7 @@ export function applyAudioTranscript(
     slateContentInsertToYData(transcriptBlockId, 0, nodes as unknown as Element[], doc);
     updateMeetingData(editor, blockId, {
       transcript_id: result.id,
+      transcript_writer_id: undefined,
       ...(language ? { transcript_language: language } : {}),
       ...(!currentData.summary_language && language
         ? { summary_language: getSummaryLanguageCode(result.language), summary_language_explicit: false }

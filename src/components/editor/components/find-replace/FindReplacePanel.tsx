@@ -81,10 +81,11 @@ function FindReplacePanel() {
     input.select();
   }, [focusToken]);
 
-  const hasMatches = matchCount > 0;
+  const hasMatches = matchCount !== null && matchCount > 0;
   const replaceDisabled = readOnly || !hasMatches || !query;
 
-  const matchLabel = query ? (hasMatches ? `${currentIndex + 1}/${matchCount}` : t('findAndReplace.noResult')) : '';
+  const matchLabel =
+    query && matchCount !== null ? (hasMatches ? `${currentIndex + 1}/${matchCount}` : t('findAndReplace.noResult')) : '';
 
   const handleFindKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {

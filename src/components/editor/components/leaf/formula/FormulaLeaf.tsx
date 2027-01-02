@@ -1,5 +1,5 @@
 import { PopoverPosition } from '@mui/material';
-import React, { Suspense, useCallback, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { Text, Element } from 'slate';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
 
@@ -9,7 +9,7 @@ import { KatexMath } from '@/components/_shared/katex-math';
 import FormulaPopover from '@/components/editor/components/leaf/formula/FormulaPopover';
 import { useLeafSelected } from '@/components/editor/components/leaf/leaf.hooks';
 
-function FormulaLeaf({ formula, text, children }: { formula: string; text: Text; children: React.ReactNode }) {
+function FormulaLeaf({ formula, text, children }: { formula: string; text: Text; children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
   const editor = useSlateStatic();
   const { isSelected, isCursorBefore } = useLeafSelected(text);
@@ -107,9 +107,7 @@ function FormulaLeaf({ formula, text, children }: { formula: string; text: Text;
         contentEditable={false}
         className={className}
       >
-        <Suspense fallback={formula}>
-          <KatexMath latex={preview ?? formula ?? ''} isInline />
-        </Suspense>
+        <KatexMath latex={preview ?? formula ?? ''} isInline />
       </span>
       {open && (
         <FormulaPopover

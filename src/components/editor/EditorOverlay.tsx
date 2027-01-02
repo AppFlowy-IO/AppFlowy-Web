@@ -1,6 +1,6 @@
 import { EditorData } from '@appflowyinc/editor';
 import { Portal } from '@mui/material';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
 import { Range, Text, Transforms } from 'slate';
 import { ReactEditor, useSlate } from 'slate-react';
@@ -32,7 +32,16 @@ import Toolbars from './components/toolbar';
  * into this node natively and it would never reach the document.
  */
 function WriterPlaceholder({ container, offset }: { container: HTMLElement | null; offset: number }) {
-  const { assistantType } = useWriterContext();
+  const { assistantType, error, hasAIAnswer } = useWriterContext();
+  const { removeDecorate } = useEditorLocalState();
+
+  // A failed first draft has no replacement to compare against the original.
+  // Keep the preview when an earlier answer is still available for review.
+  useLayoutEffect(() => {
+    if (error && !hasAIAnswer()) {
+      removeDecorate('ai-writer');
+    }
+  }, [error, hasAIAnswer, removeDecorate]);
 
   if (!assistantType) return null;
 

@@ -315,6 +315,25 @@ describe('WidgetSettingsHost', () => {
     expect(host.className).toContain('[&_[role=menuitem]]:!gap-2');
   });
 
+  it.each(['filter', 'sort'])('keeps %s open when the pointer enters the submenu directly', async (kind) => {
+    render(<Harness />);
+    const host = await openHost();
+    const trigger = within(host).getByTestId('dashboard-widget-settings-' + kind);
+
+    act(() => trigger.focus());
+    fireEvent.click(trigger);
+    const body = await screen.findByTestId(kind + 's-body');
+    const leave = new MouseEvent('pointerout', { bubbles: true, relatedTarget: body, clientX: 100, clientY: 100 });
+
+    Object.defineProperty(leave, 'pointerType', { value: 'mouse' });
+    fireEvent(trigger, leave);
+    expect(body.isConnected).toBe(true);
+    expect(trigger.getAttribute('data-state')).toBe('open');
+
+    act(() => within(host).getByTestId('dashboard-widget-settings-open-pages-in').focus());
+    await waitFor(() => expect(body.isConnected).toBe(false));
+  });
+
   it('leaves Sort out where the widget cannot sort (a chart)', async () => {
     mockLayout = DatabaseViewLayout.Chart;
     render(<Harness />);

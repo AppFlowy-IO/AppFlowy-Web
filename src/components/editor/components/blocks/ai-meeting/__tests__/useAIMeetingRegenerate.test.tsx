@@ -36,7 +36,7 @@ jest.mock('../ai-meeting.summary-regenerate', () => ({
   fetchSummaryRegenerateTemplateConfig: jest.fn(async () => null),
 }));
 
-function fixture(data: AIMeetingBlockData = { title: 'Search review', speaker_info_map: { A: { name: 'Annie' } } }) {
+function fixture(data: AIMeetingBlockData = { title: 'Search review', speaker_info_map: { A: { name: 'Annie' } } }, summaryEnabled = true) {
   const doc = new Y.Doc();
 
   docs.push(doc);
@@ -51,7 +51,7 @@ function fixture(data: AIMeetingBlockData = { title: 'Search review', speaker_in
   initializeMeetingSections(mockEditor, blockId);
   const [summaryId, notesId, transcriptId] = getChildrenArray(meeting.get(YjsEditorKey.block_children), sharedRoot).toArray();
   const staleNode = traverseBlock(blockId, sharedRoot) as AIMeetingNode;
-  const hook = renderHook(() => useAIMeetingRegenerate({ node: staleNode, meetingEnabled: true }));
+  const hook = renderHook(() => useAIMeetingRegenerate({ node: staleNode, summaryEnabled }));
   const applyTranscript = () => applyAudioTranscript(mockEditor, blockId, transcriptId, {
     id: 'job', text: 'The search shortcut is broken.', language: 'en',
     segments: [{ speaker: 'A', start: 403, end: 410, text: 'The search shortcut is broken.' }],
@@ -568,6 +568,18 @@ describe('transcription to cited summary lifecycle', () => {
     expect(result.current.summaryError).toBeUndefined();
   });
 
+  it('leaves the selected tab and imported text intact when summaries are unavailable', async () => {
+    const { result, sharedRoot, blockId, applyTranscript } = fixture(undefined, false);
+
+    applyTranscript();
+    const before = traverseBlock(blockId, sharedRoot);
+
+    await act(async () => { await result.current.handleTranscriptReady(); });
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(traverseBlock(blockId, sharedRoot)).toEqual(before);
+    expect(result.current.summaryError).toBeUndefined();
+  });
+
   it('clears the generation error when retrying and saves the successful summary', async () => {
     const { result, summaryId, sharedRoot, applyTranscript } = fixture();
 
@@ -578,9 +590,10 @@ describe('transcription to cited summary lifecycle', () => {
       return { streamPromise: Promise.resolve() };
     });
     await act(async () => { await result.current.handleRegenerateSummary(); });
-    expect(result.current.summaryError).toBeTruthy();
+    expect(result.current.summaryError).toContain('Failed to generate summary');
     await act(async () => { await result.current.handleRegenerateSummary(); });
     expect(Node.string(traverseBlock(summaryId, sharedRoot)!)).toBe('Retry succeeded');
+    expect(notify.success).toHaveBeenCalledWith('Summary generated');
     expect(result.current.summaryError).toBeUndefined();
     expect(result.current.isRegeneratingSummary).toBe(false);
   });

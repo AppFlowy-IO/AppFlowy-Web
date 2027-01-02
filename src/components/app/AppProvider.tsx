@@ -1,6 +1,6 @@
 import { useContext, useState, type ReactNode } from 'react';
 
-import { determineErrorType, ErrorType } from '@/application/utils/error-utils';
+import { type AppError, ErrorType } from '@/application/utils/error-utils';
 import { ReactComponent as ErrorIcon } from '@/assets/icons/error.svg';
 import { FullScreenLoading } from '@/components/_shared/FullScreenLoading';
 import { AFConfigContext } from '@/components/main/app.hooks';
@@ -12,10 +12,9 @@ import { AppAuthLayer } from './layers/AppAuthLayer';
 import { AppBusinessLayer } from './layers/AppBusinessLayer';
 import { AppSyncLayer } from './layers/AppSyncLayer';
 
-function WorkspaceBootstrapError({ error, onRetry }: { error: Error; onRetry?: () => void | Promise<unknown> }) {
+function WorkspaceBootstrapError({ error, onRetry }: { error: AppError; onRetry?: () => void | Promise<unknown> }) {
   const [retrying, setRetrying] = useState(false);
-  const appError = determineErrorType(error);
-  const isNetworkError = appError.type === ErrorType.NetworkError;
+  const isNetworkError = error.type === ErrorType.NetworkError;
 
   const handleRetry = async () => {
     if (!onRetry) {
@@ -42,7 +41,7 @@ function WorkspaceBootstrapError({ error, onRetry }: { error: Error; onRetry?: (
           <p className='text-sm text-text-secondary'>
             {isNetworkError
               ? 'The app will retry automatically when the connection comes back.'
-              : appError.message || 'The app could not load your workspace data.'}
+              : error.message || 'The app could not load your workspace data.'}
           </p>
         </div>
         <Button onClick={handleRetry} disabled={retrying}>

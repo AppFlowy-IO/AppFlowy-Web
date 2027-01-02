@@ -548,6 +548,7 @@ When('I reopen the chat and retry my unanswered question', async ({ page }) => {
 
   await page.reload();
   await expect(retry).toBeVisible();
+  await expect(messages.getByText('No answer was saved for this question.', { exact: true })).toBeVisible();
   await expect(messages.getByRole('alert')).toHaveCount(0);
   await expect(messages.getByTestId('chat-source-failure')).toHaveCount(0);
   await expect(messages.getByText('Answer activity', { exact: true })).toHaveCount(0);
@@ -555,6 +556,7 @@ When('I reopen the chat and retry my unanswered question', async ({ page }) => {
   await retry.click();
   await expectStreamRequests(page, [current.questionId!]);
   await expect(retry).toHaveCount(0);
+  await expect(messages.getByText('No answer was saved for this question.', { exact: true })).toHaveCount(0);
 });
 
 Given("the server includes the recorded sync failure in the question's history", async ({ page }) => {

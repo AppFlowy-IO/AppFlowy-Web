@@ -1,6 +1,8 @@
+import { type VirtualItem } from '@tanstack/react-virtual';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { createRef, ReactNode } from 'react';
 
+import { RenderRowType, type RenderRow } from '../../grid-row';
 import GridVirtualizer from '../GridVirtualizer';
 
 jest.mock('@/application/database-yjs', () => ({
@@ -57,7 +59,7 @@ jest.mock('@/components/database/components/sticky-overlay/DatabaseStickyHorizon
 
 const mockDatabaseContext = { isDocumentBlock: true, embeddedHeight: 600 };
 const mockGridContext = {
-  rows: [],
+  rows: [] as RenderRow[],
   rowOrders: [] as unknown[] | undefined,
   setShowStickyHeader: jest.fn(),
 };
@@ -65,7 +67,7 @@ const mockVirtualizers = {
   parentRef: createRef<HTMLDivElement>(),
   virtualizer: {
     scrollElement: document.createElement('div'),
-    getVirtualItems: () => [],
+    getVirtualItems: (): Pick<VirtualItem, 'key' | 'index' | 'start' | 'end'>[] => [],
     getTotalSize: () => 72,
     options: { scrollMargin: 0 },
     measureElement: jest.fn(),
@@ -83,12 +85,31 @@ describe('GridVirtualizer layout work', () => {
   beforeEach(() => {
     mockDatabaseContext.isDocumentBlock = true;
     mockGridContext.rowOrders = [];
+    mockGridContext.rows = [];
+    mockVirtualizers.virtualizer.options.scrollMargin = 0;
     mockVirtualizers.parentRef = createRef<HTMLDivElement>();
     mockVirtualizers.virtualizer.scrollElement = document.createElement('div');
     jest.clearAllMocks();
   });
 
   afterEach(() => jest.restoreAllMocks());
+
+  it('lets adjacent rows reflow as text wraps and reserves only the skipped virtual space', () => {
+    mockGridContext.rows = Array.from({ length: 9 }, (_, index) => ({ rowId: String(index), type: RenderRowType.Row }));
+    mockVirtualizers.virtualizer.options.scrollMargin = 100;
+    // A retained draft can be separated from the visible range by unmounted rows.
+    jest.spyOn(mockVirtualizers.virtualizer, 'getVirtualItems').mockReturnValue([
+      { index: 1, key: 1, start: 136, end: 173 },
+      { index: 7, key: 7, start: 358, end: 415 },
+      { index: 8, key: 8, start: 415, end: 452 },
+    ]);
+    const { container } = render(<GridVirtualizer columns={[]} />);
+    const rows = Array.from(container.querySelectorAll<HTMLElement>('[data-row-id]'));
+
+    expect(rows.map((row) => row.style.position)).toEqual(['relative', 'relative', 'relative']);
+    expect(rows.map((row) => row.style.marginTop)).toEqual(['36px', '185px', '0px']);
+    expect(rows.every((row) => !row.style.transform && !row.style.height)).toBe(true);
+  });
 
   it('does not read sticky-header geometry when an embedded grid mounts or scrolls', () => {
     const readRect = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect');

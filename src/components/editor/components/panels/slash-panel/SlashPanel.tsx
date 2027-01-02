@@ -1,7 +1,5 @@
-import { autoUpdate } from '@floating-ui/react';
 import { Button } from '@mui/material';
 import { PopoverOrigin } from '@mui/material/Popover/Popover';
-import isEqual from 'lodash-es/isEqual';
 import { type FC, type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -115,6 +113,7 @@ import {
 import FormulaPopover from '@/components/editor/components/leaf/formula/FormulaPopover';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
+import { useEditorMenuPlacement } from '@/components/editor/components/panels/useEditorMenuPlacement';
 import { getRangeRect } from '@/components/editor/components/toolbar/selection-toolbar/utils';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { createSubpage } from '@/components/editor/subpage/create-subpage';
@@ -253,23 +252,6 @@ const DatabaseTreeItem: FC<{
   );
 };
 
-function slashMenuPlacement(position: { top: number; left: number }) {
-  const margin = 16;
-  const lineOffset = 30;
-  const menuHeight = 400;
-  const above = position.top - margin;
-  const below = window.innerHeight - position.top - lineOffset - margin;
-  const openAbove = below < menuHeight && above > below;
-  const { transformOrigin } = calculateOptimalOrigins(position, 320, menuHeight, undefined, margin);
-
-  // MUI shifts an oversized popover back over the caret. Limit the scroll area to one side of the line.
-  return {
-    position,
-    transformOrigin: { ...transformOrigin, vertical: openAbove ? 'bottom' : -lineOffset } as PopoverOrigin,
-    maxHeight: Math.min(menuHeight, openAbove ? above : below),
-  };
-}
-
 export function SlashPanel({
   setEmojiPosition,
 }: {
@@ -314,7 +296,6 @@ export function SlashPanel({
 
   const { t } = useTranslation();
   const [menu, setMenu] = useState<HTMLDivElement | null>(null);
-  const [placement, setPlacement] = useState<ReturnType<typeof slashMenuPlacement>>();
   const [selectedOption, setSelectedOption] = useState<string | null>(null);
   const selectedOptionRef = useRef<string | null>(null);
   const { openPopover } = usePopoverContext();
@@ -334,33 +315,15 @@ export function SlashPanel({
     return isPanelOpen(PanelType.Slash);
   }, [isPanelOpen]);
 
-  useLayoutEffect(() => {
-    if (!open) return;
-    if (!menu || !origin) {
-      setPlacement(origin ? slashMenuPlacement(origin) : undefined);
-      return;
-    }
-
-    // A banner can move the entire line without changing the Slate selection.
-    // Follow the block's displacement so typing more text never moves the menu sideways.
-    const root = ReactEditor.toDOMNode(editor, editor);
-    const block = root.ownerDocument.getSelection()?.anchorNode?.parentElement?.closest('[data-block-type]');
-    const reference = block && root.contains(block) ? block : root;
-    const initial = reference.getBoundingClientRect();
-    // In an empty row, typing the slash removes the template prompt before the menu mounts.
-    // Measure the updated line once. The block's movement still tracks scrolling and banners.
-    const lineTop = activeTrigger === '/' && reference !== root ? getRangeRect()?.top ?? origin.top : origin.top;
-
-    return autoUpdate(reference, menu, () => {
-      const rect = reference.getBoundingClientRect();
-      const top = lineTop + (rect.top - initial.top);
-      const left = origin.left + (rect.left - initial.left);
-
-      const next = slashMenuPlacement({ top, left });
-
-      setPlacement((prev) => (isEqual(prev, next) ? prev : next));
-    });
-  }, [activeTrigger, editor, menu, open, origin]);
+  const placement = useEditorMenuPlacement({
+    editor,
+    menu,
+    origin,
+    open,
+    fromCaret: activeTrigger === '/',
+    width: 320,
+    height: 400,
+  });
 
   const { available: canCreateDashboard } = useDashboardCreationGate();
   const checkCreationRef = useRef<ReturnType<typeof useDatabaseViewCreation>['checkCreation']>(() => false);
@@ -2113,10 +2076,13 @@ export function SlashPanel({
       switch (key) {
         case 'Enter':
         case 'NumpadEnter': {
+          if (orderedOptions.length === 0) {
+            closePanel();
+            return;
+          }
+
           e.stopPropagation();
           e.preventDefault();
-          if (orderedOptions.length === 0) return;
-
           const item = orderedOptions.find((option) => option.key === selectedOptionRef.current) ?? orderedOptions[0];
 
           void executeOption(item);
@@ -2154,7 +2120,7 @@ export function SlashPanel({
     return () => {
       slateDom.removeEventListener('keydown', handleKeyDown);
     };
-  }, [editor, open, orderedOptions, executeOption]);
+  }, [editor, open, orderedOptions, executeOption, closePanel]);
 
   useEffect(() => {
     if (!linkedPicker) return;

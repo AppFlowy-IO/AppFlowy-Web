@@ -20,6 +20,7 @@ import { AIMeetingBlock } from '../AIMeetingBlock';
 
 let mockEditor: YjsEditor;
 let mockReadOnly = false;
+let mockServerPrompts: boolean | undefined = true;
 const mockFetch = jest.fn();
 const docs: Y.Doc[] = [];
 const mockT = (key: string, options?: Record<string, unknown>) => {
@@ -34,7 +35,7 @@ jest.mock('@/components/app/app.hooks', () => ({ useAIEnabled: () => true, useCu
 jest.mock('@/components/app/hooks/useServerInfo', () => ({
   useIsOfficialHosted: () => true,
   useServerHostingMode: () => 'cloud',
-  useServerInfoState: () => ({ info: { enable_meeting: true } }),
+  useServerInfoState: () => ({ status: 'available', info: { enable_meeting: true, enable_server_prompts: mockServerPrompts } }),
 }));
 jest.mock('@/application/services/domains/billing', () => ({ getSubscriptionLink: jest.fn() }));
 jest.mock('@/components/editor/EditorContext', () => ({ useEditorContext: () => ({ workspaceId: 'workspace', viewId: 'view' }) }));
@@ -95,6 +96,7 @@ function renderMeeting(missingSummary = false, transcriptJobId = 'job') {
 beforeEach(() => {
   jest.clearAllMocks();
   mockReadOnly = false;
+  mockServerPrompts = true;
   mockFetch.mockReset();
   jest.mocked(getMeetingUsage).mockReset();
   jest.spyOn(CustomEditor, 'setBlockData').mockImplementation((editor, blockId, updates) => {
@@ -165,6 +167,22 @@ describe('AI transcript summary UI with the real generation hook and Yjs documen
     expect(traverseBlock(blockId, reopened.getMap(YjsEditorKey.data_section) as YSharedRoot)).toEqual(traverseBlock(blockId, sharedRoot));
   });
 
+  it.each([undefined, false])('keeps the transcript accessible when server prompts are %p', (flag) => {
+    mockServerPrompts = flag;
+    const { container } = renderMeeting();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Transcript' }));
+    const generate = screen.getByRole('button', { name: 'Generate summary' });
+
+    expect(generate.disabled).toBe(true);
+    expect(generate.parentElement?.classList.contains('bg-fill-theme-thick')).toBe(false);
+    expect(screen.getByLabelText(translations.chat.errors.serverPromptsUnsupported)).toBeTruthy();
+    fireEvent.click(generate);
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(container.querySelector('[data-ai-meeting-active="transcript"]')).toBeTruthy();
+  });
+
   it('keeps Summary available after an API failure and retries from the visible error banner', async () => {
     jest.spyOn(console, 'error').mockImplementation(jest.fn());
     const { container } = renderMeeting();
@@ -174,7 +192,7 @@ describe('AI transcript summary UI with the real generation hook and Yjs documen
       return { streamPromise: Promise.resolve() };
     });
     fireEvent.click(screen.getByRole('button', { name: 'Generate summary' }));
-    expect((await screen.findByRole('alert')).textContent).toContain(translations.document.aiMeeting.regenerate.failed);
+    expect((await screen.findByRole('alert')).textContent).toContain(translations.document.aiMeeting.generate.failed);
     expect(container.querySelector('[data-ai-meeting-active="summary"]')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Summary' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

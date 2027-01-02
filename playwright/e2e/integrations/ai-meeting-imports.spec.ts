@@ -51,7 +51,7 @@ function oneSecondWav() {
   return wav;
 }
 
-for (const source of ['audio file', 'media link'] as const) {
+for (const source of ['audio file', 'media link', 'file into existing notes'] as const) {
   test(`imports a recorded ${source} and reopens its saved transcript`, async ({ page, integrationsURL }) => {
     const wav = oneSecondWav();
     const mediaUrl = 'https://media.example.test/planning.wav';
@@ -94,7 +94,26 @@ for (const source of ['audio file', 'media link'] as const) {
     await insertTranscript(page, integrationsURL);
     const language = meeting(page).getByRole('combobox', { name: 'Transcript language' });
     await expect(language).toHaveValue('auto');
-    if (source === 'audio file') {
+    const agenda = 'Budget cap is 4200 euros';
+
+    if (source === 'file into existing notes') {
+      const block = meeting(page);
+
+      await block.getByRole('button', { name: 'New AI meeting notes' }).click();
+      await block.locator('[data-block-type="ai_meeting_notes"] .text-element').last().click();
+      await page.keyboard.type(agenda);
+      await expect(saved(page)).toContainText(agenda);
+      await block.evaluate((node) => { node.style.width = '454px'; });
+      await block.getByRole('button', { name: 'More actions' }).click();
+      const menu = page.getByRole('dialog', { name: 'More actions' });
+      const upload = menu.getByRole('button', { name: 'Transcribe audio file' });
+
+      await expect(upload).toBeEnabled();
+      const chooser = page.waitForEvent('filechooser');
+
+      await upload.click();
+      await (await chooser).setFiles({ name: 'planning.wav', mimeType: 'audio/wav', buffer: wav });
+    } else if (source === 'audio file') {
       await language.selectOption({ label: 'Japanese' });
       await expect(language).toHaveValue('ja');
       const chooser = page.waitForEvent('filechooser');
@@ -112,11 +131,20 @@ for (const source of ['audio file', 'media link'] as const) {
       : { language_detection: true, speech_models: ['assemblyai-stt-3-7', 'universal-2'] };
     expect(submissions).toEqual([{
       body: { audio_url: mediaUrl, speaker_labels: true, ...options },
-      duration: source === 'audio file' ? '1' : '0',
+      duration: source === 'media link' ? '0' : '1',
     }]);
     await expect(language).toHaveValue(source === 'audio file' ? 'ja' : 'auto');
     await expect(language).toBeDisabled();
-    expect(uploads).toEqual(source === 'audio file' ? [wav] : []);
+    expect(uploads).toEqual(source === 'media link' ? [] : [wav]);
+    if (source === 'file into existing notes') {
+      const block = meeting(page);
+
+      await expect(block).toHaveCount(1);
+      await block.getByRole('button', { name: 'Notes', exact: true }).click();
+      await expect(block.getByText(agenda, { exact: true })).toBeVisible();
+      await block.getByRole('button', { name: 'More actions' }).click();
+      await expect(page.getByRole('button', { name: 'Transcribe audio file' })).toHaveCount(0);
+    }
   });
 }
 

@@ -108,6 +108,21 @@ test.describe('Avatar Types', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
+  test('keeps the last emoji column inside the avatar picker', async ({ page, request }) => {
+    await signInAndWaitForApp(page, request, generateRandomEmail());
+    const dialog = await openProfileSettings(page);
+
+    await dialog.getByTestId('profile-avatar-button').click();
+    await page.getByText('Emoji', { exact: true }).click();
+    const list = page.locator('.emoji-picker .List');
+    const last = list.getByRole('button').nth(8);
+
+    await expect(last).toBeVisible();
+    await expect.poll(() => list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    // Hit-test the trailing edge without changing the profile.
+    await last.click({ position: { x: 30, y: 16 }, trial: true });
+  });
+
   test('should handle HTTPS avatar URL', async ({ page, request }) => {
     const testEmail = generateRandomEmail();
     const httpsAvatar = 'https://api.dicebear.com/7.x/avataaars/svg?seed=https';

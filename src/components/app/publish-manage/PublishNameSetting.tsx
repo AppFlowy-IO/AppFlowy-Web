@@ -1,8 +1,9 @@
 import { Button, CircularProgress, InputBase } from '@mui/material';
-import React from 'react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { NormalModal } from '@/components/_shared/modal';
+import { getErrorMessage } from '@/utils/errors';
 import { openUrl } from '@/utils/url';
 
 export function PublishNameSetting({
@@ -20,19 +21,26 @@ export function PublishNameSetting({
   updatePublishName: (newPublishName: string) => Promise<void>;
   url: string;
 }) {
-  const [value, setValue] = React.useState(defaultName);
+  const [value, setValue] = useState(defaultName);
   const { t } = useTranslation();
-  const [publishLoading, setPublishLoading] = React.useState<boolean>(false);
-  const [unPublishLoading, setUnPublishLoading] = React.useState<boolean>(false);
+  const [publishLoading, setPublishLoading] = useState<boolean>(false);
+  const [unPublishLoading, setUnPublishLoading] = useState<boolean>(false);
+  const inputId = useId();
+  const [saveError, setSaveError] = useState('');
+  const failure = t('settings.sites.error.updatePathNameFailed');
+  const error = value === '' && defaultName !== '' ? failure : saveError;
   const canSave = value !== '' && value !== defaultName && !publishLoading && !unPublishLoading;
 
   const handlePublish = async () => {
     if (!canSave) return;
 
+    setSaveError('');
     setPublishLoading(true);
 
     try {
       await updatePublishName(value);
+    } catch (cause) {
+      setSaveError(getErrorMessage(cause, failure));
     } finally {
       setPublishLoading(false);
     }
@@ -72,17 +80,26 @@ export function PublishNameSetting({
       onClose={onClose}
     >
       <div className={'flex flex-col gap-1'}>
-        <div className={'text-sm text-text-secondary'}>{t('settings.sites.publishedPage.pathName')}</div>
+        <label htmlFor={inputId} className='text-sm text-text-secondary'>
+          {t('settings.sites.publishedPage.pathName')}
+        </label>
         <div className={'flex items-center gap-2'}>
           <div className={'flex min-w-[300px] items-center rounded-[8px] border border-border-primary px-2 py-1'}>
             <InputBase
+              id={inputId}
               size={'small'}
+              error={Boolean(error)}
+              readOnly={publishLoading || unPublishLoading}
               fullWidth
               value={value}
               inputProps={{
                 className: 'pb-0',
+                'aria-describedby': error ? inputId + '-error' : undefined,
               }}
-              onChange={(e) => setValue(e.target.value)}
+              onChange={(e) => {
+                setValue(e.target.value);
+                setSaveError('');
+              }}
             />
           </div>
 
@@ -96,6 +113,12 @@ export function PublishNameSetting({
             {publishLoading ? <CircularProgress size={14} /> : t('button.save')}
           </Button>
         </div>
+        {error && (
+          <div id={inputId + '-error'} role='alert' className='w-0 min-w-full break-words text-sm text-text-error'>
+            <div>{failure}</div>
+            {error !== failure && <div>{error}</div>}
+          </div>
+        )}
       </div>
     </NormalModal>
   );

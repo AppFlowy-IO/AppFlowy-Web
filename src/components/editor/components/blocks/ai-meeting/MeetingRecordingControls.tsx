@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -7,9 +7,12 @@ import ProgressIcon from '@/assets/ai-transcript/progress.svg?url';
 import { ReactComponent as ReturnIcon } from '@/assets/icons/return_to_note.svg';
 import LoadingDots from '@/components/_shared/LoadingDots';
 import { useMeetingAvailability } from '@/components/app/hooks/useMeetingEnabled';
+import { RowPeekHostContext } from '@/components/database/row-peek/RowPeekGuards';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { getErrorMessage } from '@/utils/errors';
+
+import { MeetingRecorderContext } from './MeetingRecorderContext';
 
 import type { ActiveRecording, MeetingRecorder } from './meeting-recorder';
 
@@ -227,8 +230,48 @@ export function FloatingRecordingControls({
   );
 }
 
+// A note can stay mounted while scrolling or a row permission check hides Stop.
+// Only suppress the workspace controls while the inline button is usable.
+function useInlineStop(floating = false) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const recorder = useContext(MeetingRecorderContext);
+  const suspended = useContext(RowPeekHostContext)?.suspended;
+
+  useEffect(() => {
+    const button = ref.current;
+
+    if (floating || !button || !recorder || suspended) return;
+    if (typeof IntersectionObserver === 'undefined') return recorder.attach();
+
+    const threshold = 0.5;
+    let detach: (() => void) | undefined = recorder.attach();
+    let disposed = false;
+    const observer = new IntersectionObserver((entries) => {
+      if (disposed) return;
+      const entry = entries[entries.length - 1];
+
+      if (entry?.isIntersecting && entry.intersectionRatio >= threshold) {
+        detach ??= recorder.attach();
+      } else {
+        detach?.();
+        detach = undefined;
+      }
+    }, { threshold });
+
+    observer.observe(button);
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      detach?.();
+    };
+  }, [floating, recorder, suspended]);
+
+  return ref;
+}
+
 function StopRecording({ active, recorder, floating }: RecordingProps & { floating?: boolean }) {
   const { t } = useTranslation();
+  const ref = useInlineStop(floating);
   const stopping = active.state === 'stopping';
   const content = (
     <>
@@ -239,6 +282,7 @@ function StopRecording({ active, recorder, floating }: RecordingProps & { floati
 
   return (
     <Button
+      ref={ref}
       type='button'
       variant={floating ? 'ghost' : 'destructive-outline'}
       size='lg'

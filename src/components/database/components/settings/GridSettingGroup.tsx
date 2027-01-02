@@ -1,4 +1,4 @@
-import { type PointerEvent, type RefObject, useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { DateGroupCondition, FieldType, usePropertiesSelector } from '@/application/database-yjs';
@@ -22,6 +22,7 @@ import { ReactComponent as DeleteIcon } from '@/assets/icons/delete.svg';
 import { ReactComponent as GroupIcon } from '@/assets/icons/group.svg';
 import { FieldDisplay } from '@/components/database/components/field';
 import FieldCustomIcon from '@/components/database/components/field/FieldCustomIcon';
+import { keepSubmenuOpenOnPointerLeave } from '@/components/database/components/settings/keepSubmenuOpenOnPointerLeave';
 import { NumberGroupSettings } from '@/components/database/components/settings/NumberGroupSettings';
 import { useGridGrouping } from '@/components/database/grid/GridGroupingContext';
 import {
@@ -136,16 +137,6 @@ export function useDatabaseSettingGrouping(grouping: GridGrouping): DatabaseSett
       groups: getDatabaseGroupVisibilityGroups(grouping),
     };
   }, [grouping, projectedName]);
-}
-
-function keepSubmenuOpenOnPointerLeave(contentRef: RefObject<HTMLDivElement | null>) {
-  return (event: PointerEvent<HTMLDivElement>) => {
-    // Entering the portaled submenu must not focus the parent menu and
-    // dismiss the draft when Radix's geometric hover grace area is missed.
-    if (event.relatedTarget instanceof Node && contentRef.current?.contains(event.relatedTarget)) {
-      event.preventDefault();
-    }
-  };
 }
 
 /** Desktop _EmptyGroupByList: "Group by" label, optional None, then every groupable field. */

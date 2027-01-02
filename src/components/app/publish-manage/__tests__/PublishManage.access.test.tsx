@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { ReactNode } from 'react';
 
 import { Role } from '@/application/types';
+import { notify } from '@/components/_shared/notify';
 
-import PublishManage from '../PublishManage';
+import { PublishManage } from '../PublishManage';
 
 let mockUser = 1;
 let mockRole: Role | undefined;
@@ -140,6 +141,37 @@ describe('Sites permissions', () => {
     rerender(<PublishManage />);
     expect(disabled('published-item-action-unpublish')).toBe(true);
     expect(disabled('edit-namespace-button')).toBe(true);
+  });
+
+  it('keeps the rejected path and public guidance until the owner corrects it', async () => {
+    mockAccess.mockResolvedValue({ can_manage_site: true, views: { page: { can_manage: true } } });
+    mockRename
+      .mockRejectedValueOnce({ sourceDomain: 'appflowy.server', code: 1050, message: 'private diagnostic' })
+      .mockResolvedValueOnce(undefined);
+    render(<PublishManage />);
+    fireEvent.click(await screen.findByTestId('published-item-actions'));
+    fireEvent.click(screen.getByTestId('published-item-action-setting'));
+    const input = screen.getByRole<HTMLInputElement>('textbox');
+
+    fireEvent.change(input, { target: { value: 'duplicate' } });
+    fireEvent.click(screen.getByRole('button', { name: 'button.save' }));
+    const error = await screen.findByRole('alert');
+
+    expect(error.textContent).toContain('already in use');
+    expect(error.textContent).not.toContain('private diagnostic');
+    expect(input.value).toBe('duplicate');
+    expect(input.getAttribute('aria-describedby')).toBe(error.id);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(notify.success).not.toHaveBeenCalled();
+
+    fireEvent.change(input, { target: { value: 'corrected' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(mockRename).toHaveBeenCalledTimes(2);
+    expect(mockRename).toHaveBeenLastCalledWith('workspace', { view_id: 'page', publish_name: 'corrected' });
+    expect(screen.getByTestId('published-item-publish-name').textContent).toContain('corrected');
+    expect(notify.success).toHaveBeenCalledWith('settings.sites.success.updatePathNameSuccess');
   });
 
   it('retains the other page and homepage after unpublishing when the outline refresh fails', async () => {

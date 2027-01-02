@@ -17,7 +17,7 @@ function EmojiItem ({
       <TooltipTrigger asChild>
         <Button
           variant={'ghost'}
-          className={cn('h-8 w-8 text-xl min-w-[32px] items-center p-0', isFlag ? 'icon' : '')}
+          className={cn('h-8 w-8 max-w-full text-xl items-center p-0', isFlag ? 'icon' : '')}
           onClick={onClick}
         >
           {emoji.native}

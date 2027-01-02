@@ -148,9 +148,17 @@ export function useVisible() {
       }
 
 
+      // While cancelling composition, Escape may have no shortcut key code.
+      if (event.key === 'Escape' && (event.isComposing || event.keyCode === 229)) {
+        event.stopPropagation();
+        return;
+      }
+
       switch(true) {
         case createHotkey(HOT_KEY_NAME.ESCAPE)(event): {
-          if(!editor.selection) break;
+          // A caret alone leaves Escape to the containing page or row preview.
+          if (!editor.selection || Range.isCollapsed(editor.selection)) return;
+
           event.preventDefault();
           event.stopPropagation();
           const start = editor.start(editor.selection);

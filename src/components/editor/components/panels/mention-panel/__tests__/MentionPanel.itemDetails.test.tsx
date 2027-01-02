@@ -393,6 +393,35 @@ describe('MentionPanel item details (MEN-WEB-13)', () => {
     expect(mockGetMentionableUsers).not.toHaveBeenCalled();
   });
 
+  it('disambiguates repeated page names with complete paths even with item details off', async () => {
+    localStorage.removeItem(MENTION_ITEM_DETAILS_OVERRIDE_KEY);
+    const travel = [{ view_id: 'travel', title: 'Travel' }];
+    const cooking = [{ view_id: 'cooking', title: 'Cooking' }];
+
+    await openPanel(
+      createSearch(() =>
+        answerOf(
+          section(MentionSearchSectionKind.Pages, [
+            page('a', 'Notes', { path: travel, path_status: 'complete' }),
+            page('b', 'Notes', { path: cooking, path_status: 'complete' }),
+            page('c', 'Notes', { path: travel, path_status: 'omitted_unavailable', subtitle: 'Unverified' }),
+            page('d', 'Notes archive', { path: cooking, path_status: 'complete' }),
+          ])
+        )
+      ),
+      'notes'
+    );
+
+    const [first, second, third] = rowsTitled('Notes');
+
+    expect(breadcrumbOf(first)).toBe('Travel');
+    expect(breadcrumbOf(second)).toBe('Cooking');
+    expect(third.textContent).toBe('Notes');
+    expect(row('Notes archive').textContent).toBe('Notes archive');
+    expect(mockRosterLoads).toEqual([]);
+    expect(mockGetMentionableUsers).not.toHaveBeenCalled();
+  });
+
   describe('breadcrumbs', () => {
     it("tell two 'Meeting notes' pages apart by their complete paths", async () => {
       await openPanel(

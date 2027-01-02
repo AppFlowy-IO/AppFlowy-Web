@@ -94,6 +94,7 @@ function SpeakerPicker({
 
   return (
     <Popover
+      modal='backdrop'
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
@@ -117,38 +118,43 @@ function SpeakerPicker({
       </Tooltip>
       <PopoverContent
         align='start'
-        className='appflowy-scroller flex max-h-96 w-80 max-w-full flex-col gap-2 overflow-y-auto p-3'
+        collisionPadding={8}
+        className='flex max-h-[min(24rem,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-1rem)] flex-col gap-2 overflow-y-auto overscroll-contain p-3'
         contentEditable={false}
         onKeyDown={(event) => event.stopPropagation()}
       >
         <Input
+          className='shrink-0'
           aria-label={t('document.aiMeeting.speakerName')}
           value={identity.name}
           maxLength={128}
           onFocus={(event) => event.target.select()}
           onChange={(event) => setIdentity({ name: event.target.value })}
         />
-        {!identity.email &&
-          matches.map((person) => (
-            <Button
-              key={person.person_id}
-              variant='ghost'
-              className='justify-start focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
-              onClick={() =>
-                setIdentity({
-                  name: person.name || person.email,
-                  email: person.email,
-                  avatar_url: person.avatar_url || person.custom_image_url || undefined,
-                })
-              }
-            >
-              <span className='min-w-0 whitespace-normal break-words text-left'>
-                {person.name || person.email}
-                {person.name && <span className='block text-text-secondary'>{person.email}</span>}
-              </span>
-            </Button>
-          ))}
-        <div className='flex flex-wrap gap-2'>
+        {!identity.email && matches.length > 0 && (
+          <div className='appflowy-scroller flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain'>
+            {matches.map((person) => (
+              <Button
+                key={person.person_id}
+                variant='ghost'
+                className='h-auto min-h-9 w-full justify-start py-1.5 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick'
+                onClick={() =>
+                  setIdentity({
+                    name: person.name || person.email,
+                    email: person.email,
+                    avatar_url: person.avatar_url || person.custom_image_url || undefined,
+                  })
+                }
+              >
+                <span className='min-w-0 whitespace-normal break-words text-left'>
+                  {person.name || person.email}
+                  {person.name && <span className='block text-text-secondary'>{person.email}</span>}
+                </span>
+              </Button>
+            ))}
+          </div>
+        )}
+        <div className='flex shrink-0 flex-wrap gap-2'>
           <Button
             size='sm'
             variant='outline'

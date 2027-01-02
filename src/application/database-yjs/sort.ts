@@ -2,20 +2,64 @@ import { attributionName, AttributionNameLookup } from '@/application/database-y
 import { FieldType, RollupDisplayMode, SortCondition } from '@/application/database-yjs/database.type';
 import {
   ConditionSortValue,
+  getConditionCellData,
   getConditionSortValue,
   getRowConditionSnapshot,
 } from '@/application/database-yjs/condition-value-cache';
 import { readVerificationFieldSnapshot } from '@/application/database-yjs/external-fields';
 import { parseRollupTypeOption } from '@/application/database-yjs/fields';
 import { FormulaFieldSchema, ReadFieldValueContext, readFormulaSchema } from '@/application/database-yjs/fields/formula';
+import { parseSelectOptionTypeOptions } from '@/application/database-yjs/fields/select-option/parse';
 import { compareVerificationSnapshots, VerificationSnapshot } from '@/application/database-yjs/fields/verification';
 import { evaluateFormulaForRow, formulaPredicateFieldType } from '@/application/database-yjs/formula/filter';
 import { isNumericRollupField } from '@/application/database-yjs/rollup/utils';
 import { Row } from '@/application/database-yjs/selector';
-import { RowId, YDatabaseFields, YDatabaseSorts, YDoc, YjsDatabaseKey } from '@/application/types';
+import { RowId, YDatabaseField, YDatabaseFields, YDatabaseSorts, YDoc, YjsDatabaseKey } from '@/application/types';
 import { canonicalizeUserUid } from '@/application/user-uid';
 
-type SortableValue = ConditionSortValue | VerificationSnapshot;
+type SortableValue = ConditionSortValue | VerificationSnapshot | number[];
+
+// Resolve the option order once per sort pass. Dragging an option changes
+// every row's rank without changing the stored cell IDs.
+function selectSortKey(field?: YDatabaseField) {
+  const type = Number(field?.get(YjsDatabaseKey.type));
+
+  if (!field || (type !== FieldType.SingleSelect && type !== FieldType.MultiSelect)) return;
+
+  const options = parseSelectOptionTypeOptions(field).options ?? [];
+  const positions = new Map(options.map(({ id }, index) => [id, index]));
+  const names = new Map(options.map(({ name }, index) => [name, index]));
+
+  const rank = (id: string) => positions.get(id) ?? names.get(id);
+
+  return (value: unknown) => {
+    if (typeof value !== 'string') return undefined;
+
+    const ids = value.split(',').filter(Boolean);
+
+    if (type === FieldType.SingleSelect) {
+      const index = rank(ids[0]);
+
+      return index === undefined ? undefined : [index];
+    }
+
+    return ids.map((id) => rank(id) ?? options.length);
+  };
+}
+
+// Desktop compares the number of selections first, then the positions in
+// cell order. A cleared multiselect has zero selections. Absent cells sort last.
+function compareSelections(a: number[] | undefined, b: number[] | undefined, direction: SortCondition) {
+  if (!a || !b) return a ? -1 : b ? 1 : 0;
+
+  let result = a.length - b.length;
+
+  for (let i = 0; result === 0 && i < a.length; i++) {
+    result = a[i] - b[i];
+  }
+
+  return direction === SortCondition.Descending ? -result : result;
+}
 
 type SortOptions = {
   getRelationCellText?: (rowId: string, fieldId: string) => string;
@@ -75,8 +119,9 @@ export function sortBy(
   // Formula sorts evaluate every row; read the schema once for the pass.
   let formulaSchema: FormulaFieldSchema[] | undefined;
   const getFormulaSchema = () => (formulaSchema ??= readFormulaSchema(fields));
+  const selectKeys = sortArray.map((sort) => selectSortKey(fields.get(sort.get(YjsDatabaseKey.field_id))));
   const sortData = rows.map((row) => {
-    const values: SortableValue[] = sortArray.map((sort) => {
+    const values: SortableValue[] = sortArray.map((sort, index) => {
       const fieldId = sort.get(YjsDatabaseKey.field_id);
 
       if (!fieldId) return '';
@@ -87,6 +132,14 @@ export function sortBy(
       const fieldType = Number(field.get(YjsDatabaseKey.type));
 
       if (fieldType === FieldType.Verification) return readVerificationFieldSnapshot(field, row.id);
+
+      const selectKey = selectKeys[index];
+
+      if (selectKey) {
+        const rowSnapshot = getRowConditionSnapshot(rowMetas[row.id]);
+
+        return rowSnapshot ? selectKey(getConditionCellData(rowSnapshot, fieldId, field)) : undefined;
+      }
 
       // Formulas sort by their evaluated result, ordered like the native type
       // of that result (numbers numerically, dates chronologically, ...).
@@ -210,6 +263,18 @@ export function sortBy(
   const compareValues = (a: (typeof sortData)[number], b: (typeof sortData)[number]) => {
     for (let i = 0; i < sortArray.length; i++) {
       const direction = Number(sortArray[i].get(YjsDatabaseKey.condition));
+
+      if (selectKeys[i]) {
+        const result = compareSelections(
+          a.values[i] as number[] | undefined,
+          b.values[i] as number[] | undefined,
+          direction
+        );
+
+        if (result !== 0) return result;
+        continue;
+      }
+
       const field = fields.get(sortArray[i].get(YjsDatabaseKey.field_id));
       const result =
         Number(field?.get(YjsDatabaseKey.type)) === FieldType.Verification

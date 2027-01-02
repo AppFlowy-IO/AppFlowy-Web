@@ -133,6 +133,8 @@ export function applyMathShortcut(editor: YjsEditor): boolean {
   const formula = before.slice(opening + (block ? 2 : 1), closingStart);
 
   if (!formula.trim() || formula.includes('\n') || formula.includes('$') || (block && inTable)) return false;
+  // In a price list like "$10 or $20", the next dollar starts a price.
+  if (!block && /^\d/.test(formula) && /\s$/.test(formula)) return false;
   const at = { anchor: { path: selection.anchor.path, offset: opening }, focus: selection.focus };
 
   if (!block) return insertInlineEquation(editor, formula, at);

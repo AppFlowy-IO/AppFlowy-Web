@@ -9,7 +9,7 @@ import { useMessagesHandlerContext } from '@/components/chat/provider/messages-h
 import { useChatMessagesContext } from '@/components/chat/provider/messages-provider';
 import { useResponseFormatContext } from '@/components/chat/provider/response-format-provider';
 import { useSuggestionsContext } from '@/components/chat/provider/suggestions-provider';
-import { isChatSourceReadFailure } from '@/components/chat/request/stream-json-parser';
+import { isRetryableAnswerFailure } from '@/components/chat/request/stream-json-parser';
 import { ChatInputMode } from '@/components/chat/types';
 import { getErrorMessage, isAPIErrorCode } from '@/utils/errors';
 
@@ -98,7 +98,7 @@ export function AssistantMessage({ id, isHovered }: { id: number; isHovered: boo
         setError({
           message: getErrorMessage(e, '') || request.t('chat.errors.responseUnavailable'),
           isResponseLimit: isAPIErrorCode(e, ERROR_CODE_NO_LIMIT),
-          canRetry: isChatSourceReadFailure(e),
+          canRetry: isRetryableAnswerFailure(e),
         });
       } finally {
         if (!controller.signal.aborted) setStreaming(false);

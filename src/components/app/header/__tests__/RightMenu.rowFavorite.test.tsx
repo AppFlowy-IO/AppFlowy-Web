@@ -121,6 +121,35 @@ describe('RightMenu row-page actions', () => {
     mockOutline = [];
   });
 
+  it.each([ViewLayout.Board, ViewLayout.Grid])('keeps Help in the header for database layout %s', (layout) => {
+    mockRouteView = { view_id: mockRouteViewId, layout };
+    const { container } = render(
+      <MemoryRouter>
+        <RightMenu />
+      </MemoryRouter>
+    );
+
+    const help = screen.getByRole('button', { name: 'questionBubble.help' });
+
+    expect(container.contains(help)).toBe(true);
+    fireEvent.click(help);
+    expect(screen.getByRole('link', { name: 'questionBubble.documentation' })).toBeTruthy();
+  });
+
+  it('keeps the floating Help control on document pages', () => {
+    mockRouteView = { view_id: mockRouteViewId, layout: ViewLayout.Document };
+    const { container } = render(
+      <MemoryRouter>
+        <RightMenu />
+      </MemoryRouter>
+    );
+
+    const help = screen.getByRole('button', { name: 'questionBubble.help' });
+
+    expect(container.contains(help)).toBe(false);
+    expect(document.body.contains(help)).toBe(true);
+  });
+
   it('hides the favorite action while the requested row page state is not ready', () => {
     render(
       <MemoryRouter

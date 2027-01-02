@@ -12,9 +12,8 @@ import {
   defaultTranscriptLanguage,
   saveDefaultTranscriptLanguage,
 } from '@/application/integrations/transcription-result';
-import { whenTranscriptionAvailable } from '@/application/integrations/transcription-session';
+import { whenImportRecoverable } from '@/application/integrations/transcription-session';
 import {
-  canUpgradeTranscriptionToPro,
   isTranscriptionLimitError,
   transcriptionUsage,
 } from '@/application/integrations/transcription-usage';
@@ -22,18 +21,18 @@ import { YoutubeCaptionTranscript } from '@/application/integrations/youtube-url
 import { getMeetingUsage } from '@/application/services/js-services/http/meeting-api';
 import { YjsEditor } from '@/application/slate-yjs';
 import { assertDocExists } from '@/application/slate-yjs/utils/yjs';
-import { AIMeetingBlockData, SubscriptionPlan, WorkspaceUsageAndLimit } from '@/application/types';
+import { AIMeetingBlockData, WorkspaceUsageAndLimit } from '@/application/types';
 import { createSharedRequest, type SharedRequest } from '@/application/utils/shared-request';
 import { onMeetingFocus } from '@/components/app/hooks/meeting-focus';
 import { useMeetingSettings } from '@/components/app/hooks/useMeetingSettings';
 import { useIsOfficialHosted } from '@/components/app/hooks/useServerInfo';
-import { useSubscriptionPlan } from '@/components/app/hooks/useSubscriptionPlan';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { useAuthenticatedUserIdOptional } from '@/components/main/app.hooks';
 import { getErrorMessage } from '@/utils/errors';
 
 import { applyAudioTranscript, hasEmptyTranscript, isLiveMeeting, readMeetingData, updateMeetingData } from './ai-meeting.import';
 import { getSummaryLanguageCode } from './ai-meeting.summary-language';
+import { useMeetingQuota } from './useMeetingQuota';
 
 function clearUsageError(error: unknown) {
   return error instanceof AudioTranscriptionError && error.code === 'usageFailed' ? undefined : error;
@@ -88,7 +87,7 @@ export function useAIMeetingImport({
 }) {
   const { t } = useTranslation();
   const editor = useSlateStatic() as YjsEditor;
-  const { workspaceId, getSubscriptions } = useEditorContext();
+  const { workspaceId, awareness } = useEditorContext();
   const userId = useAuthenticatedUserIdOptional();
   const hosted = useIsOfficialHosted();
   const [stage, setStage] = useState<AudioTranscriptionStage>('idle');
@@ -124,19 +123,7 @@ export function useAIMeetingImport({
   const shouldCheckUsage = eligible && hosted && isEmptyMeeting;
   const recordingTooLong = error instanceof AudioTranscriptionError && error.code === 'recordingTooLong';
   const needsMoreMinutes = quotaExceeded || recordingTooLong;
-  const getMeetingSubscriptions = useCallback(async () => {
-    const subscriptions = await getSubscriptions?.();
-
-    if (!subscriptions) throw new Error('Workspace subscription details are unavailable');
-    return subscriptions.map((subscription) =>
-      subscription.plan === SubscriptionPlan.AIMax ? { ...subscription, plan: SubscriptionPlan.Pro } : subscription
-    );
-  }, [getSubscriptions]);
-  const { activeSubscriptionPlan } = useSubscriptionPlan(getSubscriptions ? getMeetingSubscriptions : undefined, {
-    cacheKey: `meeting-quota:${workspaceId}`,
-    enabled: needsMoreMinutes && hosted,
-  });
-  const canUpgrade = Boolean(getSubscriptions) && canUpgradeTranscriptionToPro(hosted, activeSubscriptionPlan);
+  const { canUpgrade, freeLimitMessage } = useMeetingQuota(workspaceId, needsMoreMinutes);
 
   const reloadUsage = useCallback(async () => {
     if (!shouldCheckUsage || !mounted.current) return;
@@ -210,7 +197,7 @@ export function useAIMeetingImport({
   }, [busy]);
 
   const createSession = useCallback(
-    (target: string, initial: AIMeetingBlockData) => {
+    (target: string, initial: AIMeetingBlockData, fileName?: string) => {
       let job = initial.transcript_id;
       const currentSession = new AudioFileTranscription(workspaceId, {
         speakerLabels,
@@ -247,8 +234,16 @@ export function useAIMeetingImport({
 
           job = id;
           resumedId.current = id;
+          // A rejected file must not name a shared note. Check the live title
+          // again because a collaborator can rename it while the upload runs.
+          const currentTitle = readMeetingData(editor, blockId)?.title?.trim();
+
           updateMeetingData(editor, blockId, {
+            ...(id && fileName && (!currentTitle || currentTitle === t('document.aiMeeting.titleDefault'))
+              ? { title: titleFromAudioFile(fileName) }
+              : {}),
             transcript_id: id,
+            transcript_writer_id: id ? (awareness?.clientID ?? assertDocExists(editor.sharedRoot).clientID) : undefined,
             recording_state: id ? 'recorded' : 'idle',
             show_notes_directly: false,
           });
@@ -257,7 +252,7 @@ export function useAIMeetingImport({
 
       return currentSession;
     },
-    [blockId, editor, speakerLabels, workspaceId]
+    [awareness, blockId, editor, speakerLabels, t, workspaceId]
   );
 
   const run = useCallback(
@@ -280,12 +275,18 @@ export function useAIMeetingImport({
       setStage('checking');
       const type = source ? (source instanceof File ? 'audioFile' : 'urlSource') : current.transcription_type;
 
-      if (!session.current || source || resumeId) session.current = createSession(target, { ...current, transcription_type: type });
+      if (!session.current || source || resumeId) {
+        session.current = createSession(
+          target,
+          { ...current, transcription_type: type },
+          source instanceof File ? source.name : undefined
+        );
+      }
+
       const currentSession = session.current;
 
       if (source) {
         resumedId.current = undefined;
-        const currentTitle = latest.current.data.title?.trim();
 
         updateMeetingData(editor, blockId, {
           speaker_labels: speakerLabels,
@@ -294,9 +295,6 @@ export function useAIMeetingImport({
           audio_file_path: '',
           youtube_caption_source: undefined,
           selected_tab_index: transcriptTabIndex,
-          ...(source instanceof File && (!currentTitle || currentTitle === t('document.aiMeeting.titleDefault'))
-            ? { title: titleFromAudioFile(source.name) }
-            : {}),
         });
       }
 
@@ -323,7 +321,7 @@ export function useAIMeetingImport({
         }
       }
     },
-    [available, blockId, createSession, editor, language, speakerLabels, t, transcriptTabIndex]
+    [available, blockId, createSession, editor, language, speakerLabels, transcriptTabIndex]
   );
 
   useEffect(() => {
@@ -331,11 +329,11 @@ export function useAIMeetingImport({
 
     if (!available || hasTranscript || !id || resumedId.current === id || busy) return;
     if (data.transcription_type !== 'audioFile' && data.transcription_type !== 'urlSource') return;
-    return whenTranscriptionAvailable(() => {
+    return whenImportRecoverable(awareness, data.transcript_writer_id, () => {
       resumedId.current = id;
       void run(undefined, id);
     });
-  }, [available, busy, data.transcript_id, data.transcription_type, hasTranscript, run]);
+  }, [available, awareness, busy, data.transcript_id, data.transcript_writer_id, data.transcription_type, hasTranscript, run]);
 
   useEffect(() => {
     // A recovered job on another device can replace this one during a
@@ -361,7 +359,7 @@ export function useAIMeetingImport({
       return;
     }
 
-    updateMeetingData(editor, blockId, { transcript_id: '', recording_state: 'idle', transcription_type: 'none' });
+    updateMeetingData(editor, blockId, { transcript_id: '', transcript_writer_id: undefined, recording_state: 'idle', transcription_type: 'none' });
 
     try {
       await session.current.cancel();
@@ -424,12 +422,12 @@ export function useAIMeetingImport({
   const errorCode = error instanceof AudioTranscriptionError ? error.code : undefined;
   const errorDetail = error instanceof AudioTranscriptionError ? error.detail : error;
   const message = quotaExceeded
-    ? canUpgrade
-      ? t('document.aiMeeting.import.limitFree')
-      : getErrorMessage(
-          errorDetail,
-          t(hosted ? 'document.aiMeeting.import.limitPaid' : 'document.aiMeeting.import.limitSelfHosted')
-        )
+    ? freeLimitMessage ?? getErrorMessage(
+        errorDetail,
+        t(hosted ? 'document.aiMeeting.import.limitPaid' : 'document.aiMeeting.import.limitSelfHosted')
+      )
+    : recordingTooLong && !canUpgrade
+    ? t('document.aiMeeting.import.errors.quotaExceeded')
     : errorCode === 'serviceError' && typeof errorDetail === 'string' && errorDetail.trim()
     ? errorDetail
     : errorCode

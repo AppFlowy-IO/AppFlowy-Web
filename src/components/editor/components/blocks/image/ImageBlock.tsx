@@ -1,5 +1,5 @@
 import { CircularProgress } from '@mui/material';
-import React, { forwardRef, lazy, Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, lazy, Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Element } from 'slate';
 import { ReactEditor, useReadOnly, useSlateStatic } from 'slate-react';
@@ -22,6 +22,7 @@ import { constructFileUrl } from '@/components/editor/utils/file-url';
 import { Button } from '@/components/ui/button';
 import { FileHandler } from '@/utils/file';
 import { isLocalFilePath } from '@/utils/file-storage-url';
+import { transcodeIfUnsupported } from '@/utils/image';
 
 import { PDFUploadLimitDialog } from '../pdf/PDFUploadLimitDialog';
 
@@ -54,7 +55,7 @@ export const ImageBlock = memo(
     const [localUrl, setLocalUrl] = useState<string | undefined>(undefined);
     const [loading, setLoading] = useState(false);
 
-    const fileHandler = useMemo(() => new FileHandler(), []);
+    const fileHandler = useMemo(() => new FileHandler((file) => transcodeIfUnsupported(file, file.name)), []);
     const readOnly = useReadOnly() || editor.isElementReadOnly(node as unknown as Element);
     const selected = useBlockSelected(blockId);
     const { url: dataUrl, align, pending_upload_id } = useMemo(() => data || {}, [data]);
@@ -69,8 +70,15 @@ export const ImageBlock = memo(
     );
     const renderedLocalUrl = shouldUseLocalPreview ? localUrl : undefined;
     const activelyUploading = useImageUploading(editor, blockId);
-    const isUploading = Boolean(activelyUploading || (pending_upload_id && data.source !== 'upload' && !dataUrl));
-    const hasImage = Boolean(url || renderedLocalUrl);
+    // Only the uploading browser has a local preview. After it reopens, it
+    // can retry an interrupted upload. Peers still see the pending transfer.
+    const pendingElsewhere =
+      pending_upload_id && !dataUrl && !data.upload_error && (data.source !== 'upload' || !localUrl);
+    const isUploading = activelyUploading || Boolean(pendingElsewhere);
+    // Full screen must follow the same preview as the toolbar while the
+    // upload is pending and when its remote URL arrives.
+    const previewUrl = renderedLocalUrl || url;
+    const hasImage = Boolean(previewUrl);
     const needRetry = Boolean((retry_local_url || data.upload_error || pending_upload_id) && !dataUrl && !isUploading);
 
     const containerRef = useRef<HTMLDivElement>(null);
@@ -133,7 +141,7 @@ export const ImageBlock = memo(
       element?.addEventListener(IMAGE_ACTION_EVENT, listener);
       return () => element?.removeEventListener(IMAGE_ACTION_EVENT, listener);
     }, [editor, blockId, readOnly]);
-    useEffect(() => setAction(undefined), [dataUrl, readOnly]);
+    useEffect(() => setAction(undefined), [previewUrl, readOnly]);
     useEffect(() => {
       if (!focusCaption || (!readOnly && typeof data.caption !== 'string')) return;
       if (!readOnly) captionRef.current?.focus();
@@ -229,7 +237,8 @@ export const ImageBlock = memo(
     const handleRetry = async (event: React.MouseEvent) => {
       event.stopPropagation();
       if (loading || readOnly || isImageUploadLimit(data.upload_error_code)) return;
-      if (!retry_local_url) {
+      // A peer cannot resubmit a file stored in the sender's browser.
+      if (!retry_local_url || !localUrl) {
         openPopover(blockId, BlockType.ImageBlock, containerRef.current);
         return;
       }
@@ -253,6 +262,39 @@ export const ImageBlock = memo(
       );
     }
 
+    const uploadStatus = isUploading ? (
+      <div
+        role='status'
+        data-testid='image-upload-pending'
+        className='flex min-w-0 flex-1 items-center gap-2 text-text-secondary'
+      >
+        <CircularProgress size={16} />
+        <span>{t('fileDropzone.uploading')}</span>
+      </div>
+    ) : needRetry ? (
+      <div role='status' className='flex min-w-0 flex-1 items-center gap-2 text-text-primary'>
+        <ErrorIcon className={'h-5 w-5 shrink-0 text-function-error'} />
+        <div className='min-w-0 break-words font-normal'>
+          {t(
+            data.upload_error_code === ERROR_CODE.SINGLE_UPLOAD_LIMIT_EXCEEDED
+              ? 'web.imageBlock.fileSizeLimit'
+              : data.upload_error_code === ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED
+              ? 'web.imageBlock.storageLimit'
+              : 'button.uploadFailed'
+          )}
+        </div>
+        {!readOnly &&
+          !isImageUploadLimit(data.upload_error_code) &&
+          (loading ? (
+            <CircularProgress size={16} />
+          ) : (
+            <button onClick={handleRetry} type='button' className='shrink-0 text-text-action hover:underline'>
+              {t('button.retry')}
+            </button>
+          ))}
+      </div>
+    ) : null;
+
     return (
       <div
         {...attributes}
@@ -265,6 +307,8 @@ export const ImageBlock = memo(
           if (readOnly || !event.dataTransfer.files.length) return;
           event.preventDefault();
           event.stopPropagation();
+          // Dropping near an existing image must not silently replace it.
+          if (hasImage || isUploading || needRetry) return;
           const files = Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith('image/'));
 
           void uploadImageBlocks({
@@ -314,24 +358,26 @@ export const ImageBlock = memo(
           ) : (
             <div
               data-media-placeholder='true'
-              className='image-empty image-selection-surface relative flex h-10 w-full items-center gap-2 rounded-lg bg-[var(--block-bg-color-20)] py-2 pl-3 pr-2 text-sm leading-5 text-text-tertiary hover:bg-[var(--block-bg-hover-color-20)]'
+              className={`image-empty image-selection-surface relative flex ${uploadStatus ? 'min-h-10' : 'h-10'} w-full items-center gap-2 rounded-lg bg-[var(--block-bg-color-20)] py-2 pl-3 pr-2 text-sm leading-5 text-text-tertiary hover:bg-[var(--block-bg-hover-color-20)]`}
             >
-              <button
-                type='button'
-                className='flex min-w-0 flex-1 items-center gap-2 text-left'
-                onClick={handleClick}
-                disabled={readOnly}
-                aria-label={t('document.plugins.image.addAnImageDesktop')}
-              >
-                <ImageIcon name='image' />
-                {t('document.plugins.image.addAnImageDesktop')}
-              </button>
+              {uploadStatus ?? (
+                <button
+                  type='button'
+                  className='flex min-w-0 flex-1 items-center gap-2 text-left'
+                  onClick={handleClick}
+                  disabled={readOnly}
+                  aria-label={t('document.plugins.image.addAnImageDesktop')}
+                >
+                  <ImageIcon name='image' />
+                  {t('document.plugins.image.addAnImageDesktop')}
+                </button>
+              )}
               {!readOnly && (
                 <Button
                   variant='ghost'
                   size='icon'
                   aria-label={t('web.imageBlock.options')}
-                  className='relative z-30 !h-6 !w-6 !p-0.5'
+                  className='relative z-30 !h-6 !w-6 shrink-0 !p-0.5'
                   onClick={(event) => {
                     event.stopPropagation();
                     setMenu(event.currentTarget);
@@ -342,37 +388,8 @@ export const ImageBlock = memo(
               )}
             </div>
           )}
-          {isUploading && (
-            <div
-              data-testid='image-upload-pending'
-              className={'absolute bottom-2 right-4 flex items-center gap-2 text-text-secondary'}
-            >
-              <CircularProgress size={16} />
-              <div className={'font-normal'}>{t('fileDropzone.uploading')}</div>
-            </div>
-          )}
-          {needRetry && (
-            <div className={'absolute bottom-2 right-4 flex items-center gap-2'}>
-              <ErrorIcon className={'h-5 w-5 text-function-error'} />
-              <div className={'font-normal'}>
-                {t(
-                  data.upload_error_code === ERROR_CODE.SINGLE_UPLOAD_LIMIT_EXCEEDED
-                    ? 'web.imageBlock.fileSizeLimit'
-                    : data.upload_error_code === ERROR_CODE.FILE_STORAGE_LIMIT_EXCEEDED
-                    ? 'web.imageBlock.storageLimit'
-                    : 'button.uploadFailed'
-                )}
-              </div>
-              {!readOnly &&
-                !isImageUploadLimit(data.upload_error_code) &&
-                (loading ? (
-                  <CircularProgress size={16} />
-                ) : (
-                  <button onClick={handleRetry} className={'text-text-action hover:underline'}>
-                    {t('button.retry')}
-                  </button>
-                ))}
-            </div>
+          {hasImage && uploadStatus && (
+            <div className='absolute bottom-2 right-4 max-w-[calc(100%-2rem)]'>{uploadStatus}</div>
           )}
         </div>
         {menu && <ImageBlockMenu node={node} anchorEl={menu} onClose={() => setMenu(null)} />}
@@ -386,12 +403,12 @@ export const ImageBlock = memo(
             }}
           />
         )}
-        {action === 'fullscreen' && url && (
+        {action === 'fullscreen' && previewUrl && (
           <Suspense>
             <GalleryPreview
               workspaceId={workspaceId}
               viewId={viewId}
-              images={[{ src: renderedLocalUrl || url }]}
+              images={[{ src: previewUrl }]}
               previewIndex={0}
               open
               onClose={() => setAction(undefined)}

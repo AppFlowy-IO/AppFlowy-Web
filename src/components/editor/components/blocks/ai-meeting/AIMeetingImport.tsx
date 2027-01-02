@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 
@@ -91,10 +91,10 @@ export function AIMeetingWelcome({
           {t('document.aiMeeting.import.newMeeting')}
         </Button>
       )}
-      {!disabled && (
+      {(!disabled || onNewMeeting) && (
         <label className='flex flex-wrap items-center justify-center gap-2 text-sm text-text-secondary'>
           {t('document.aiMeeting.import.language')}
-          <AIMeetingTranscriptLanguage value={language} disabled={false} onChange={onLanguageChange} />
+          <AIMeetingTranscriptLanguage value={language} disabled={disabled} onChange={onLanguageChange} />
         </label>
       )}
       <MeetingActionHint reason={disabledReason}>
@@ -296,14 +296,16 @@ export function AIMeetingUpgradeBanner({ onDismiss }: { onDismiss: () => void })
   );
 }
 
-export function AIMeetingImportActions({ state, showWelcome, disabledReason, onNewMeeting }: {
+export function AIMeetingImportActions({ state, showWelcome, disabledReason, onNewMeeting, fileInputRef }: {
+  fileInputRef?: RefObject<HTMLInputElement>;
   state: AIMeetingImportState;
   showWelcome: boolean;
   onNewMeeting?: () => void;
   disabledReason?: string;
 }) {
   const { t } = useTranslation();
-  const input = useRef<HTMLInputElement>(null);
+  const ownInput = useRef<HTMLInputElement>(null);
+  const input = fileInputRef ?? ownInput;
   const [urlOpen, setUrlOpen] = useState(false);
   const [clipboardText, setClipboardText] = useState<Promise<string>>();
   const [sizeDialogOpen, setSizeDialogOpen] = useState(false);

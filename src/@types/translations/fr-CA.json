@@ -10,6 +10,7 @@
   "youCanAlso": "Vous pouvez aussi",
   "and": "et",
   "chat": {
+    "noSavedAnswer": "Aucune réponse n’a été enregistrée pour cette question.",
     "sources": {
       "label_one": "{{count}} source trouvée",
       "label_other": "{{count}} sources trouvées"
@@ -699,6 +700,22 @@
       "selectProperty": "Choisir une propriété"
     },
     "conditionalColor": {
+      "addCondition": "Ajouter une condition",
+      "addGroup": "Ajouter un groupe",
+      "removeCondition": "Supprimer la condition",
+      "removeGroup": "Supprimer le groupe",
+      "all": "Toutes les conditions (ET)",
+      "any": "Au moins une condition (OU)",
+      "and": "ET",
+      "or": "OU",
+      "duplicateRule": "Dupliquer la règle",
+      "requiresPro": "Forfait Pro requis",
+      "proHint": "Avec Pro, combinez des conditions avec les opérateurs ET ou OU.",
+      "locked": "Passez à Pro pour modifier ou dupliquer cette règle.",
+      "askOwner": "Pour combiner des conditions, demandez au propriétaire de votre espace de travail de passer à Pro.",
+      "checkFailed": "Impossible de vérifier l’accès. Réessayer",
+      "conditionLimit": "Cette règle a atteint la limite. Supprimez une condition ou réduisez le nombre de niveaux de groupes imbriqués.",
+      "checking": "Vérification de l’accès…",
       "name": "Couleur conditionnelle",
       "empty": "Colorez les lignes qui remplissent une condition, comme les tâches en retard.",
       "order": "Si plusieurs règles s'appliquent à une ligne, la première de la liste l'emporte.",

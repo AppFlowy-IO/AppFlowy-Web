@@ -1,5 +1,4 @@
 import { Button, Divider, LinearProgress } from '@mui/material';
-import { PopoverOrigin } from '@mui/material/Popover/Popover';
 import dayjs from 'dayjs';
 import {
   ReactNode,
@@ -47,7 +46,7 @@ import { ReactComponent as ReminderIcon } from '@/assets/icons/reminder_clock.sv
 import { ReactComponent as TimeIcon } from '@/assets/icons/time.svg';
 import { ReactComponent as WarningIcon } from '@/assets/icons/warning.svg';
 import { usePresentPersonIds } from '@/components/_shared/comment-mention/useCommentMentionPicker';
-import { calculateOptimalOrigins, Popover } from '@/components/_shared/popover';
+import { Popover } from '@/components/_shared/popover';
 import { AppOutlineReaderContext } from '@/components/app/contexts/AppOutlineContext';
 import {
   matchingChoices,
@@ -58,6 +57,7 @@ import {
 import { useIsTemplateDocument } from '@/components/database/components/template/TemplateParentContext';
 import { usePanelContext } from '@/components/editor/components/panels/Panels.hooks';
 import { PanelType } from '@/components/editor/components/panels/PanelsContext';
+import { useEditorMenuPlacement } from '@/components/editor/components/panels/useEditorMenuPlacement';
 import { useEditorContext } from '@/components/editor/EditorContext';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import { Switch } from '@/components/ui/switch';
@@ -70,7 +70,7 @@ import {
   readMentionSuggestedEnabled,
   withMentionClientFeatures,
 } from './mentionClientFeatures';
-import { MentionItemDetails, readMentionItemDetailsEnabled } from './mentionItemDetails';
+import { ambiguousMentionTitles, MentionItemDetails, readMentionItemDetailsEnabled } from './mentionItemDetails';
 import {
   buildMentionLocalLane,
   getMentionSessionPersonPicks,
@@ -113,7 +113,7 @@ import {
   withProvisionalItems,
 } from './mentionProvisional';
 import { mentionRequestLane, MentionRequestLanes } from './mentionRequestLanes';
-import { MentionPersonAvatar, MentionResultDetailsIcon, MentionResultDetailsLabel } from './MentionResultDetails';
+import { MentionPersonAvatar, MentionResultDetailsIcon, MentionResultLabel } from './MentionResultDetails';
 import {
   ensureMentionSearchCacheScope,
   getCachedMentionSearch,
@@ -459,6 +459,7 @@ function MentionResultButton({
   index,
   selected,
   fresh,
+  ambiguousTitle,
   details,
   hidePersonAddress = false,
   compact,
@@ -470,6 +471,7 @@ function MentionResultButton({
   selected: boolean;
   /** Only the local lane lists it, and this tab created or renamed it in the last 15 minutes. */
   fresh?: boolean;
+  ambiguousTitle: boolean;
   /** Breadcrumb, avatar, icon and chip (MEN-WEB-13); unset while the item details are off. */
   details?: MentionItemDetails;
   /** Shows a person by name alone, never by their e-mail address. */
@@ -480,13 +482,6 @@ function MentionResultButton({
   const { t } = useTranslation();
   const { item } = result;
   const hidesAddress = hidePersonAddress && item.kind === MentionTargetKind.Person;
-  const subtitle =
-    hidesAddress ||
-    item.kind === MentionTargetKind.Page ||
-    item.kind === MentionTargetKind.Database ||
-    item.kind === MentionTargetKind.DatabaseRow
-      ? undefined
-      : item.subtitle;
   // A person whose name is blank is titled by their address, which is then no name at all.
   const title = hidesAddress
     ? mentionPersonName(item.title, item.subtitle) || t('signIn.anonymous')
@@ -514,20 +509,14 @@ function MentionResultButton({
       } ${selected ? 'bg-fill-content-hover' : ''}`}
       onClick={onClick}
     >
-      {details ? (
-        <MentionResultDetailsLabel
-          item={item}
-          navKey={result.navKey}
-          title={title}
-          details={details}
-          hideAddress={hidesAddress}
-        />
-      ) : (
-        <span className={'flex min-w-0 flex-col items-start'}>
-          <span className={'max-w-[280px] truncate'}>{title}</span>
-          {subtitle && <span className={'max-w-[280px] truncate text-xs text-text-secondary'}>{subtitle}</span>}
-        </span>
-      )}
+      <MentionResultLabel
+        item={item}
+        navKey={result.navKey}
+        title={title}
+        details={details}
+        ambiguousTitle={ambiguousTitle}
+        hideAddress={hidesAddress}
+      />
     </Button>
   );
 }
@@ -817,7 +806,7 @@ export function MentionPanel({
   const readOutline = useContext(AppOutlineReaderContext);
   const currentUser = useCurrentUserOptional();
   const { t } = useTranslation();
-  const ref = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<HTMLDivElement | null>(null);
   const open = isPanelOpen(PanelType.Mention) || isPanelOpen(PanelType.PageReference);
   const useLocalMentionFallback = open && !searchMentions && Boolean(loadViews);
   const hasMentionPanelSource = Boolean(searchMentions) || useLocalMentionFallback;
@@ -1992,6 +1981,11 @@ export function MentionPanel({
       ),
     [hasMentionSearchQuery, pickerMentionSections]
   );
+  const ambiguousTitles = useMemo(
+    () => (itemDetails ? undefined : ambiguousMentionTitles(rawMentionSearchResults)),
+    [itemDetails, rawMentionSearchResults]
+  );
+
   // The local fallback offers to create a page once its pages loaded, typed or not, as before. With
   // the sections switch, a typed query offers it from a server's answer too (MEN-WEB-12), unless
   // the skeleton stands in for the results.
@@ -2201,7 +2195,7 @@ export function MentionPanel({
   useEffect(() => {
     if (selectedOptionIndex === undefined) return;
 
-    const el = ref.current?.querySelector(
+    const el = menu?.querySelector(
       `[data-option-category="${MentionTag.Result}"] [data-option-index="${selectedOptionIndex}"]`
     ) as HTMLButtonElement | null;
 
@@ -2209,7 +2203,7 @@ export function MentionPanel({
       behavior: 'smooth',
       block: 'nearest',
     });
-  }, [selectedOptionKey, selectedOptionIndex]);
+  }, [menu, selectedOptionKey, selectedOptionIndex]);
 
   const handleAddMention = useCallback(
     (mention: Mention) => {
@@ -2475,23 +2469,17 @@ export function MentionPanel({
       slateDom.removeEventListener('keydown', handleKeyDown);
     };
   }, [editor, open]);
-  const [transformOrigin, setTransformOrigin] = useState<PopoverOrigin | undefined>(undefined);
 
-  useEffect(() => {
-    if (open && panelPosition) {
-      const origins = calculateOptimalOrigins(panelPosition, 320, 560, undefined, 16);
-      const isAlignBottom = origins.transformOrigin.vertical === 'bottom';
-
-      setTransformOrigin(
-        isAlignBottom
-          ? origins.transformOrigin
-          : {
-              vertical: -30,
-              horizontal: origins.transformOrigin.horizontal,
-            }
-      );
-    }
-  }, [open, panelPosition]);
+  const placement = useEditorMenuPlacement({
+    editor,
+    menu,
+    origin: panelPosition,
+    open,
+    fromCaret: Boolean(activeTrigger),
+    // Include both one-pixel paper borders around the scrolling list.
+    width: 400 + 2,
+    height: (compact ? 256 : 560) + 2,
+  });
 
   return (
     <Popover
@@ -2500,13 +2488,16 @@ export function MentionPanel({
       open={open}
       onClose={closePanel}
       anchorReference={'anchorPosition'}
-      anchorPosition={panelPosition}
+      anchorPosition={placement?.position ?? panelPosition}
       disableAutoFocus={true}
       disableRestoreFocus={true}
       disableEnforceFocus={true}
-      transformOrigin={transformOrigin}
+      transformOrigin={placement?.transformOrigin}
       PaperProps={{
         sx: {
+          display: 'flex',
+          flexDirection: 'column',
+          maxHeight: placement?.maxHeight,
           border: '1px solid var(--border-primary)',
           backgroundColor: 'var(--surface-layer-04)',
           borderRadius: 'var(--border-radius-border-radius-l)',
@@ -2516,7 +2507,7 @@ export function MentionPanel({
       onMouseDown={(e) => e.preventDefault()}
     >
       <div
-        ref={ref}
+        ref={setMenu}
         className={`appflowy-scroller relative flex w-[400px] max-w-full flex-col overflow-y-auto bg-surface-layer-04 py-1 ${
           compact ? 'max-h-64' : 'max-h-[560px]'
         }`}
@@ -2578,6 +2569,7 @@ export function MentionPanel({
                         index={index}
                         selected={selected}
                         fresh={mentionV2View?.freshKeys?.has(option.navKey)}
+                        ambiguousTitle={ambiguousTitles?.has(option.result.item.title.trim()) ?? false}
                         details={itemDetailsView}
                         hidePersonAddress={hidePersonAddresses}
                         compact={compact}

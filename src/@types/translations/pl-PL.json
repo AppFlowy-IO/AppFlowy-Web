@@ -1,4 +1,8 @@
 {
+  "chat": {
+    "noSavedAnswer": "Nie zapisano odpowiedzi na to pytanie.",
+    "retryAnswer": "Ponów próbę odpowiedzi"
+  },
   "appName": "AppFlowy",
   "defaultUsername": "Ja",
   "welcomeText": "Witaj w @:appName",
@@ -666,6 +670,22 @@
       "selectProperty": "Wybierz właściwość"
     },
     "conditionalColor": {
+      "addCondition": "Dodaj warunek",
+      "addGroup": "Dodaj grupę",
+      "removeCondition": "Usuń warunek",
+      "removeGroup": "Usuń grupę",
+      "all": "Spełnij wszystkie (I)",
+      "any": "Spełnij co najmniej jeden (LUB)",
+      "and": "I",
+      "or": "LUB",
+      "duplicateRule": "Powiel regułę",
+      "requiresPro": "Wymaga planu Pro",
+      "proHint": "W planie Pro możesz łączyć warunki za pomocą operatorów I oraz LUB.",
+      "locked": "Przejdź na plan Pro, aby edytować lub powielić tę regułę.",
+      "askOwner": "Aby łączyć warunki, poproś właściciela obszaru roboczego o przejście na plan Pro.",
+      "checkFailed": "Nie udało się sprawdzić dostępu. Spróbuj ponownie",
+      "conditionLimit": "Osiągnięto limit tej reguły. Usuń warunek lub zmniejsz liczbę poziomów zagnieżdżenia grup.",
+      "checking": "Sprawdzanie dostępu…",
       "name": "Kolorowanie warunkowe",
       "empty": "Wyróżnij kolorem wiersze, które spełniają warunek, na przykład zaległe zadania.",
       "order": "Jeśli do wiersza pasuje kilka reguł, decyduje pierwsza od góry.",

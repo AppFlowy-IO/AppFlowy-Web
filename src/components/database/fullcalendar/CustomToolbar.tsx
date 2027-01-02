@@ -1,7 +1,6 @@
 import { CalendarApi } from '@fullcalendar/core';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import dayjs from 'dayjs';
-import { AnimatePresence, motion } from 'framer-motion';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -37,7 +36,6 @@ interface CustomToolbarProps {
   calendar?: CalendarApi | null;
   currentView?: CalendarViewType;
   onViewChange?: (view: CalendarViewType) => void;
-  slideDirection?: 'up' | 'down' | null;
   emptyEvents?: CalendarEvent[];
   onDragStart?: (rowId: string) => void;
   draggingRowId?: string | null;
@@ -49,7 +47,6 @@ export const CustomToolbar = memo(
     calendar,
     currentView = CalendarViewType.DAY_GRID_MONTH,
     onViewChange,
-    slideDirection,
     emptyEvents = [],
     onDragStart,
     draggingRowId,
@@ -60,7 +57,6 @@ export const CustomToolbar = memo(
     const overlapDayMenu = useMediaQuery('(max-width: 520px)');
     const [menuOpen, setMenuOpen] = useState(false);
     const [currentMonth, setCurrentMonth] = useState('');
-    const [animationKey, setAnimationKey] = useState(0);
 
     const getCurrentMonth = useCallback(() => {
       if (!calendar) return '';
@@ -79,13 +75,12 @@ export const CustomToolbar = memo(
 
     useEffect(() => {
       if (!calendar) return;
-      const handleDateChange = () => {
-        setCurrentMonth(getCurrentMonth());
-        setAnimationKey((prev) => prev + 1);
-      };
+
+      const handleDateChange = () => setCurrentMonth(getCurrentMonth());
 
       calendar.on('datesSet', handleDateChange);
-      setCurrentMonth(getCurrentMonth());
+      handleDateChange();
+
       return () => calendar.off('datesSet', handleDateChange);
     }, [calendar, getCurrentMonth]);
 
@@ -141,23 +136,9 @@ export const CustomToolbar = memo(
         data-testid='calendar-toolbar'
         className='flex flex-wrap items-center justify-between gap-x-4 gap-y-3 bg-background-primary px-1 py-4'
       >
-        <div className='relative flex min-h-7 items-center'>
-          <AnimatePresence mode='wait'>
-            <motion.h2
-              data-testid='calendar-title'
-              key={`${currentMonth}-${animationKey}`}
-              className='text-xl font-semibold text-text-primary'
-              initial={{
-                y: slideDirection === 'up' ? 32 : slideDirection === 'down' ? -32 : 0,
-                opacity: slideDirection ? 0 : 1,
-              }}
-              animate={{ y: 0, opacity: 1 }}
-              transition={{ type: 'spring', stiffness: 300, damping: 25, duration: 0.5 }}
-            >
-              {currentMonth}
-            </motion.h2>
-          </AnimatePresence>
-        </div>
+        <h2 data-testid='calendar-title' className='min-h-7 text-xl font-semibold text-text-primary'>
+          {currentMonth}
+        </h2>
         <div className='ml-auto flex max-w-full flex-wrap items-center justify-end gap-2'>
           <NoDateButton
             emptyEvents={emptyEvents}

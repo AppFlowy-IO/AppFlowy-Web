@@ -84,7 +84,14 @@ export function PropertyMenuContent({
   children?: React.ReactNode;
 }) {
   return (
-    <DropdownMenuContent side='bottom' align='start' onCloseAutoFocus={(event) => event.preventDefault()}>
+    <DropdownMenuContent
+      side='bottom'
+      align='start'
+      // A newly inserted column can be entirely beyond the visible grid.
+      sticky='always'
+      collisionPadding={8}
+      onCloseAutoFocus={(event) => event.preventDefault()}
+    >
       {profile}
       {typeSelector}
       {children}

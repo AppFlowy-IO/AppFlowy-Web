@@ -11,7 +11,7 @@ import {
 import { generateRandomEmail } from '../../support/test-config';
 import { signInAndWaitForApp } from '../../support/auth-flow-helpers';
 import { waitForGridReady } from '../../support/database-ui-helpers';
-import { createNamedDocumentPage } from '../../support/duplicate-test-helpers';
+import { createChildDocumentUnder, createNamedDocumentPage } from '../../support/duplicate-test-helpers';
 import { expandSpace } from '../../support/page/flows';
 import { openRowDetail } from '../../support/row-detail-helpers';
 
@@ -76,6 +76,57 @@ test.describe('Breadcrumb Navigation Complete Tests', () => {
       const itemCount = await BreadcrumbSelectors.items(page).count();
       // Top-level pages show at least 2 breadcrumb items (space + page)
       expect(itemCount).toBeGreaterThanOrEqual(2);
+    });
+
+    test('keeps a short parent visible beside a long page name', async ({ page, request }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await signInAndWaitForApp(page, request, testEmail);
+      await createNamedDocumentPage(page, 'HQ');
+      await createChildDocumentUnder(page, 'HQ', 'Weekly planning and menu choices '.repeat(6).trim());
+
+      const path = BreadcrumbSelectors.navigation(page);
+      const parent = path.getByText('HQ', { exact: true });
+
+      await expect(path.getByText(/Weekly planning/)).toBeVisible();
+      await expect(parent).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => parent.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
+      await parent.click();
+      await expect(path.getByText(/Weekly planning/)).toBeHidden();
+    });
+
+    test('keeps the current page readable beside the comments panel', async ({ page, request }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await signInAndWaitForApp(page, request, testEmail);
+      await createNamedDocumentPage(page, 'Planning');
+      await createChildDocumentUnder(page, 'Planning', 'Brief');
+
+      const path = BreadcrumbSelectors.navigation(page);
+      const parent = path.getByText('Planning', { exact: true });
+      const current = path.getByText('Brief', { exact: true });
+      const more = path.getByRole('button', { name: 'Breadcrumbs' });
+      const comments = page.getByTestId('inline-comment-toggle');
+
+      await expect(parent).toBeVisible();
+      await expect(more).toBeHidden();
+      await comments.click();
+      await expect(more).toBeVisible();
+      await expect(parent).toBeHidden();
+      await expect(current).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => current.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
+
+      await page.setViewportSize({ width: 1150, height: 800 });
+      await expect(current).toBeHidden();
+      await more.press('Enter');
+      const dialog = page.getByRole('dialog');
+
+      await expect(dialog.getByText('Planning', { exact: true })).toBeVisible();
+      await expect(dialog.getByText('Brief', { exact: true })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await comments.click();
+      await expect(more).toBeHidden();
+      await expect(parent).toBeVisible();
+      await expect(current).toBeVisible();
     });
 
     test('should navigate to nested pages and use breadcrumb to go back', async ({ page, request }) => {
