@@ -75,6 +75,7 @@ describe('Workspace wiki task suggestions', () => {
     { text: 'Put Atlas tasks in Team action items' },
     { text: 'Override Atlas tasks are tracked in Team action items' },
     { source_revision: 'stale' },
+    { source_revision: '00000000-0000-0000-0000-000000000000' },
     { text: 'Atlas tasks are not tracked in Team action items' },
     { text: 'Atlas tasks were tracked in Team action items' },
     { kind: 'open_question' }, { kind: 'claim' }, { source_complete: false }, { source_revision: '' },
@@ -124,6 +125,47 @@ describe('Workspace wiki task suggestions', () => {
     expect(rankTaskWiki(topic, targets, result(tabs[0]))).toEqual({ databaseId: 'a', reason: 'topic' });
     expect(taskWikiQuery({ ...topic, title: 'Meeting', tasks: ['Create tasks'] }, targets))
       .toEqual({ terms: [], page_ids: [] });
+  });
+
+  it.each([20, 50, 80])('keeps a specific topic and its parent ahead of %i partial matches', (count) => {
+    const meeting = { ...topic, title: 'Atlas Mobile', tasks: ['Publish the launch release'] };
+    const others = Array.from({ length: count }, (_, index) => target(String(index), 'Atlas tasks ' + index));
+    const targets = [...others, target('a', 'Atlas Mobile tasks')];
+    const query = taskWikiQuery(meeting, targets);
+
+    expect(query.terms).toEqual(['atlas', 'mobile']);
+    expect(query.page_ids.slice(0, 2)).toEqual(['tab-a', 'parent-a']);
+    expect(query.page_ids.length).toBeLessThanOrEqual(32);
+    expect(rankTaskWiki(meeting, targets, result(...query.page_ids.map((id) => page(id)))))
+      .toEqual({ databaseId: 'a', reason: 'topic' });
+  });
+
+  it('reserves slots for other matching databases even if the first has many tabs', () => {
+    const manyTabs = Array.from({ length: 80 }, (_, i) => ({ id: 'extra-' + i, name: 'Grid' }));
+    const targets = [{ ...catalog[0], tabs: [...manyTabs, ...catalog[0].tabs] }, target('b', 'Atlas backlog')];
+
+    expect(taskWikiQuery(topic, targets).page_ids.slice(0, 2)).toEqual(['extra-0', 'tab-b']);
+    const tied = Array.from({ length: 33 }, (_, i) => target(String(i), 'Atlas tasks ' + i));
+
+    expect(taskWikiQuery(topic, tied)).toEqual({ page_ids: [], terms: [] });
+  });
+
+  it('preserves a specific task topic beyond the first twelve words on a generic meeting', () => {
+    const tasks = ['Publish available customer service material before product launch including finalized screen captures and links',
+      'Update Phoenix'];
+    const meeting = { ...topic, title: 'Weekly sync', tasks };
+
+    expect(taskWikiQuery(meeting, catalog).terms[0]).toBe('phoenix');
+    expect(rankTaskWiki(meeting, catalog, result(...tabs))).toEqual({ databaseId: 'b', reason: 'topic' });
+  });
+
+  it('does not send a private parent, a row UUID or part of a clipped address', () => {
+    const meeting = { ...topic, title: 'Planning', privateParentId: 'parent-a',
+      tasks: ['Atlas ' + claim.source_revision, ' '.repeat(505) + 'private@example.com'] };
+    const query = taskWikiQuery(meeting, catalog);
+
+    expect(query.page_ids).not.toContain('parent-a');
+    expect(query.terms).toEqual(['atlas']);
   });
 
   it('bounds and de-duplicates topic words and view IDs and omits addresses, row IDs and database IDs', () => {

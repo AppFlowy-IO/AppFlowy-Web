@@ -1043,6 +1043,44 @@ describe('Database task review', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it('offers a new grid after clarification without reusing the previous target', async () => {
+    render(
+      <MeetingTaskDestinationContext.Provider value={{ current: 'grid' }}>
+        <MeetingSkillActions {...agentProposal('Create a new one instead.', {})} />
+      </MeetingTaskDestinationContext.Provider>
+    );
+    await screen.findByTestId('task-destination-parent');
+    expect(button(labels.confirmCreate).disabled).toBe(true);
+    expect(validate).not.toHaveBeenCalled();
+    expect(wiki).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('keeps all 21 tasks visible while the reviewer chooses which 20 to save', async () => {
+    const props = agentProposal('Put all tasks in Backlog', { target_name: 'Backlog' });
+    const tasks = Array.from({ length: 21 }, (_, index) => ({
+      title: 'Review item ' + index, source_block_id: props.reply.tasks[0].source_block_id,
+    }));
+    const reply = { ...props.reply, answer: tasks.map((task) => task.title).join('\n'), tasks };
+
+    render(<MeetingSkillActions {...props} reply={reply} />);
+    await screen.findByText(labels.limit);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(21);
+    expect(button(labels.confirmAction).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Review item 0' }));
+    await waitFor(() => expect(button(labels.confirmAction).disabled).toBe(false));
+    expect(screen.getAllByRole('checkbox')).toHaveLength(21);
+    expect(loadTaskMembers).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    click(labels.confirmAction);
+    await screen.findByRole('link', { name: labels.open });
+    const saved = publish.mock.calls[0][0].tasks;
+
+    expect(saved).toHaveLength(20);
+    expect(saved[0]).toMatchObject({ index: 1, title: 'Review item 1' });
+    expect(saved[19]).toMatchObject({ index: 20, title: 'Review item 20' });
+  });
+
   it('prepares a new grid inline with a default name but no implied parent', async () => {
     render(<MeetingSkillActions {...fresh('Create a task database from this meeting.')} />);
     await screen.findByTestId('task-destination-parent');

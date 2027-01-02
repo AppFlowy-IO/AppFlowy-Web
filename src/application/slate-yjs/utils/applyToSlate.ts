@@ -9,7 +9,7 @@ import { blockTextToSlateNode, blockToSlateNode, webBlock } from '@/application/
 import { findSlateEntryByBlockId } from '@/application/slate-yjs/utils/editor';
 import { splitKey } from '@/application/slate-yjs/utils/moved-text';
 import { LEGACY_TEXT_PROMOTION } from '@/application/slate-yjs/utils/promoteLegacyText';
-import { dataStringTOJson, getBlock, getChildrenArray, getPageId, getTextMap } from '@/application/slate-yjs/utils/yjs';
+import { containsMeeting, dataStringTOJson, getBlock, getChildrenArray, getPageId, getTextMap } from '@/application/slate-yjs/utils/yjs';
 import { BlockData, BlockType, YBlock, YjsEditorKey } from '@/application/types';
 import { Log } from '@/utils/log';
 
@@ -35,6 +35,8 @@ export function translateYEvents(editor: YjsEditor, events: Array<YEvent>) {
     timestamp: new Date().toISOString(),
   });
 
+  const relocated = new Set<string>();
+
   events.forEach((event, index) => {
     const path = event.path;
 
@@ -55,9 +57,16 @@ export function translateYEvents(editor: YjsEditor, events: Array<YEvent>) {
 
       Log.debug(`→ Applying block update for blockId: ${blockId}`);
       applyUpdateBlockYEvent(editor, blockId, event as YMapEvent<unknown>);
+      if (event instanceof YMapEvent && event.keysChanged.has(YjsEditorKey.block_parent)) relocated.add(blockId);
     }
 
     if (path.length === 4 && path[2] === YjsEditorKey.children_map && event instanceof YArrayEvent) {
+      if (event.changes.deleted.size) {
+        for (const part of event.changes.delta) {
+          if (Array.isArray(part.insert)) part.insert.forEach((id) => relocated.add(id));
+        }
+      }
+
       applyTableMove(editor, event);
       applySplitOrder(editor, event);
     }
@@ -71,6 +80,8 @@ export function translateYEvents(editor: YjsEditor, events: Array<YEvent>) {
     }
   });
 
+  // A move retained the Y.Map, so there was no block add/delete event.
+  relocated.forEach((id) => applyMeetingMove(editor, id));
   Log.debug('=== Yjs events translation completed ===');
 }
 
@@ -420,6 +431,36 @@ function handleDeleteNode(editor: YjsEditor, key: string) {
   });
 
   Log.debug(`✅ Block deleted successfully: ${key}`);
+}
+
+function applyMeetingMove(editor: YjsEditor, id: string) {
+  const { sharedRoot } = editor;
+  const block = getBlock(id, sharedRoot);
+
+  if (!block || !containsMeeting(sharedRoot, block)) return;
+  const current = findSlateEntryByBlockId(editor, id);
+  const parentId = block.get(YjsEditorKey.block_parent);
+  const parent = getBlock(parentId, sharedRoot);
+  const index = parent && getChildrenArray(parent.get(YjsEditorKey.block_children), sharedRoot)?.toArray().indexOf(id);
+
+  if (!current || index === undefined || index < 0) return;
+  let newPath = [index];
+
+  if (parentId !== getPageId(sharedRoot)) {
+    const entry = findSlateEntryByBlockId(editor, parentId);
+
+    if (!entry) return;
+    const first = entry[0].children[0];
+    const offset = Element.isElement(first) && first.type === YjsEditorKey.text ? 1 : 0;
+
+    newPath = [...entry[1], index + offset];
+  }
+
+  const path = current[1];
+
+  if (!Path.equals(path, newPath) && !Path.isAncestor(path, newPath)) {
+    editor.apply({ type: 'move_node', path, newPath });
+  }
 }
 
 // Reordering preserves block identities, so there is no block add/delete event.

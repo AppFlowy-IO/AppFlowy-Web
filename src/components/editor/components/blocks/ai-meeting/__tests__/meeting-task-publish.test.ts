@@ -127,7 +127,7 @@ it('uses one private workspace lookup with bounded terms and visible tab IDs onl
   expect(await lookupTaskWiki('ws', topic, databases, signal)).toEqual({ databaseId: 'db-1', reason: 'topic' });
   expect(post).toHaveBeenCalledTimes(1);
   expect(post).toHaveBeenCalledWith('/api/workspace/ws/wiki/workspace/lookup', {
-    page_ids: ['tab-1', 'tab-2'], terms: expect.arrayContaining(['atlas']),
+    page_ids: ['tab-1', 'tab-2'], terms: ['atlas'],
   }, expect.objectContaining({ signal, skipResponseCache: true }));
   expect(JSON.stringify(post.mock.calls[0][1])).not.toMatch(/db-1|private-row|Publish notes/);
 });
@@ -169,7 +169,7 @@ it('uses only a matching personal tab in the verified private location, without 
     params: { limit: 50 }, signal, skipResponseCache: true,
   }));
   expect(post).toHaveBeenCalledTimes(1);
-  expect(JSON.stringify(post.mock.calls[0][1])).not.toContain('privateParentId');
+  expect(post.mock.calls[0][1]).toEqual({ page_ids: ['tab-a', 'tab-b'], terms: ['atlas'] });
 });
 
 it.each([

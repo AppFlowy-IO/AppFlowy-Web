@@ -6,6 +6,9 @@ const choose = { kind: 'choose' };
 
 describe('Meeting task destination suggestions', () => {
   it.each([
+    ['Create a new one', 'new'],
+    ['Please make a new one instead.', 'new'],
+    ['新建一个', 'new'],
     ['Create a task database from this meeting.', 'new'],
     ['Put these tasks in a new database', 'new'],
     ['Create a follow-up document with a checklist for this meeting.', 'document'],
@@ -47,6 +50,8 @@ describe('Meeting task destination suggestions', () => {
   });
 
   it.each<[string, string[]]>([
+    ["Don't create a new one", ['Tasks']],
+    ['Create a new one or use Tasks', ['Tasks']],
     ['Create tasks for Roadmap', ['Tasks']],
     ['Create a task database or a document', ['Tasks']],
     ['Add the tasks to Missing', ['Tasks']],

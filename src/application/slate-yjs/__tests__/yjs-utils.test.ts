@@ -332,6 +332,9 @@ describe('deepCopyBlock', () => {
     const copy = getBlock(deepCopyBlock(sharedRoot, source)!, sharedRoot);
     const copied = JSON.parse(copy.get(YjsEditorKey.block_data));
 
+    expect(copy.get(YjsEditorKey.block_id)).not.toBe(source.get(YjsEditorKey.block_id));
+    expect(getChildrenArray(copy.get(YjsEditorKey.block_children), sharedRoot).get(0))
+      .not.toBe(transcript.get(YjsEditorKey.block_id));
     expect(copied).toMatchObject({ title: 'Notes', recording_state: words ? 'recorded' : 'idle' });
     expect(copied.web_recording_id).toBeUndefined();
     expect(copied.pending_billing_duration).toBeUndefined();

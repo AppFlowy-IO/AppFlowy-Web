@@ -21,7 +21,7 @@ import { PortalContainerContext } from '@/components/ui/portal-container';
 
 import { formatTimestamp } from './ai-meeting.utils';
 import {
-  hasTaskControlCharacters, isTaskCitation, reviewedTasks, suggestedMember, type TaskLine, taskLines, validTaskLabel,
+  hasTaskControlCharacters, isTaskCitation, MAX_DATABASE_TASKS, reviewedTasks, suggestedMember, type TaskLine, taskLines, validTaskLabel,
 } from './meeting-task-review';
 import { planTaskDestination, taskParentPath, type TaskPlan } from './meeting-task-suggestion';
 import { TaskDatabasePicker } from './TaskDatabasePicker';
@@ -215,21 +215,34 @@ function useFieldOptions({ inline, workspaceId }: Props, options: TaskOptions, e
   return { fieldOptions, loadingMembers: needsMembers && !memberError, memberError: needsMembers && memberError };
 }
 
-function TaskPreview({ lines, options, document }: { lines: TaskLine[]; options: TaskOptions; document: boolean }) {
+function TaskPreview({ lines, options, document, disabled, updateLine }: {
+  lines: TaskLine[];
+  options: TaskOptions;
+  document: boolean;
+  disabled: boolean;
+  updateLine: (index: number, patch: Partial<TaskLine>) => void;
+}) {
   const { t } = useTranslation();
+  // Keep every choice visible after the count drops below the save limit.
+  const selectable = lines.length > MAX_DATABASE_TASKS;
 
   return (
     <ul className='space-y-1'>
-      {lines.filter((line) => line.included).map((line) => {
+      {lines.filter((line) => selectable || line.included).map((line) => {
         const member = options.members.find((person) => person.id === line.assigneeId);
         const owner = member?.email || member?.name || t(`${key}.unassigned`);
 
         return (
           <li key={line.index} className='break-words text-sm'>
-            {line.title}
-            <span className='block text-xs text-text-secondary'>
+            {selectable ? (
+              <TemplateChoiceField checked={line.included} disabled={disabled}
+                onChange={(included) => updateLine(line.index, { included })}>
+                {line.title}
+              </TemplateChoiceField>
+            ) : line.title}
+            {line.included && <span className='block text-xs text-text-secondary'>
               {[!document && owner, line.dueDate].filter(Boolean).join(' · ')}
-            </span>
+            </span>}
           </li>
         );
       })}
@@ -278,6 +291,8 @@ function TaskForm({ scope, options, initial, onBusy }: {
   const validated = useValidatedTarget(workspaceId, existing === checked ? '' : existing);
   const validTarget = existing && existing === checked ? true : validated;
   const tasks = reviewedTasks(lines, isDocument ? 'document' : 'database');
+  const tooMany = !tasks && lines.filter((line) => line.included).length > MAX_DATABASE_TASKS;
+  const limit = !tasks && <p role='status' className='text-xs text-text-secondary'>{t(isDocument ? `${key}.documentLimit` : `${key}.limit`)}</p>;
   const ready = createsPage ? !!parentId && validTaskLabel(name, 100) : validTarget;
   const hasControls = (createsPage && hasTaskControlCharacters(name)) ||
     (!tasks && lines.some((line) => line.included && hasTaskControlCharacters(line.title)));
@@ -444,6 +459,7 @@ function TaskForm({ scope, options, initial, onBusy }: {
           </p>
         )}
         {memberError && <p role='alert' className='text-xs text-text-error'>{t(`${key}.membersFailed`)}</p>}
+        {tooMany && limit}
         {loadingMembers ? (
           <p role='status' className='text-xs text-text-secondary'>{t(`${key}.loading`)}</p>
         ) : editing ? lines.map((line) => (
@@ -457,13 +473,13 @@ function TaskForm({ scope, options, initial, onBusy }: {
             updateLine={updateLine}
           />
         )) : (
-          <TaskPreview lines={lines} options={fieldOptions} document={isDocument} />
+          <TaskPreview lines={lines} options={fieldOptions} document={isDocument} disabled={locked} updateLine={updateLine} />
         )}
         {rationale && <p className='text-xs text-text-secondary'>{rationale}</p>}
         {inline && <p className='text-xs text-text-secondary'>{t(meetingBlockId ? `${key}.shared` : `${key}.sharedPage`)}</p>}
         {hasControls ? (
           <p role='alert' className='text-sm text-text-error'>{t(`${key}.controlCharacters`)}</p>
-        ) : !tasks && <p role='status' className='text-xs text-text-secondary'>{t(isDocument ? `${key}.documentLimit` : `${key}.limit`)}</p>}
+        ) : !tooMany && limit}
         {/* A long destination path must scroll with the fields, leaving room to review them. */}
         {question && (
           <p id={questionId} className='break-words text-sm font-medium' aria-live='polite'>{question}</p>

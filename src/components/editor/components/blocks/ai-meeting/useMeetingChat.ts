@@ -19,7 +19,7 @@ import { useLatest } from '@/components/_shared/hooks/useLatest';
 import { type PageDatabaseTab, PageDatabaseTabs, resolvePageDatabase } from './PageDatabases';
 
 type Pending = 'loading' | 'asking' | 'checking' | 'clearing';
-type ChatError = 'unavailable' | 'failed' | 'historyChanged' | 'historyFailed';
+type ChatError = 'unavailable' | 'checkFailed' | 'failed' | 'historyChanged' | 'historyFailed';
 
 // A skill confirmation needs the same request slot as a follow-up question.
 export const MeetingChatPendingContext = createContext(false);
@@ -170,12 +170,19 @@ export function useMeetingChat(
           if (!controller.signal.aborted) reset('historyFailed');
         }
       } else if (
-        action === 'checking' ||
         // Respect revoked access even if Cloud returns a newer, unrecognized application code.
         [401, 403, 404, 410].includes(statusCode ?? 0) ||
         [ErrorType.PageNotFound, ErrorType.Unauthorized, ErrorType.Forbidden, ErrorType.Gone].includes(type)
       ) {
         reset('unavailable');
+      } else if (action === 'checking') {
+        // A failed check never authorizes a write. Keep the review mounted for
+        // retryable failures so the next confirmation checks its source again.
+        const temporaryFailure = [ErrorType.NetworkError, ErrorType.Timeout, ErrorType.ServerError, ErrorType.RateLimited].includes(type) ||
+          statusCode === 408 || statusCode === 429 || (statusCode !== undefined && statusCode >= 500 && statusCode < 600);
+
+        if (temporaryFailure) setError('checkFailed');
+        else reset('unavailable');
       } else if (action === 'asking' || (action === 'loading' && retry.current)) {
         // Preserve the retry ID and draft, never server diagnostics.
         setError('failed');

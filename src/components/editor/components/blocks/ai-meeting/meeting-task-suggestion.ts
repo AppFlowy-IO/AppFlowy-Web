@@ -37,6 +37,11 @@ function requestedNames(text: string): string[] | undefined {
 export function suggestTaskDestination(question: string, databases: TaskTarget[]): TaskSuggestion {
   const text = normalize(question).replace(/[.!?。]+$/, '');
 
+  // A short creation reply after clarification must not reuse a previous
+  // database. Match the entire reply so a quoted name or negation stays intact.
+  if (/^(?:please )?(?:(?:create|make|build|use|set up) )?(?:a )?new (?:one|(?:task )?database)(?: instead)?$/.test(text) ||
+    /^(?:请|請)?(?:新建|创建|創建|建立)(?:一个|一個)(?:新的?)?$/.test(text)) return { kind: 'new' };
+
   if (!text || /\b(?:no|not|never|don['’]t|except|without|instead|avoid|or)\b|不要|别|別|不能|禁止|或者|还是|還是/.test(text)) return choose;
 
   const grid = /\b(?:create|make|build|generate) (?:a )?(?:new )?(?:task |follow[ -]up )?database\b/.test(text) ||

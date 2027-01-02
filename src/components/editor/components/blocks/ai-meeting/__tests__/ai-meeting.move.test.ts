@@ -89,33 +89,45 @@ function expectWorkingReferences(sharedRoot: YSharedRoot, meeting = currentMeeti
   expect(meeting.data).toMatchObject({ title: 'Meeting with sources', speaker_info_map: '{"A":{"name":"Annie"}}' });
 }
 
+function expectMeetingAt(f: ReturnType<typeof fixture>, index: number, root = f.sharedRoot) {
+  const page = getBlock(getPageId(root), root);
+  const order = getChildrenArray(page.get(YjsEditorKey.block_children), root).toArray();
+  const expected = [f.beforeId, f.afterId];
+
+  expected.splice(index, 0, f.containerId);
+  expect(order).toEqual(expected);
+  const meeting = currentMeeting(root);
+
+  expect(meeting.blockId).toBe(f.meetingId);
+  expect(meetingSources(meeting).map((source) => source.blockId)).toEqual(f.sourceIds);
+  expectWorkingReferences(root, meeting);
+}
+
 describe('AI transcript references after dragging or duplicating', () => {
-  it('remaps summary references when the whole transcript block is dragged, including repeated moves', () => {
+  it('keeps meeting and source identities across repeated drags and reopening', () => {
     const f = fixture();
+    const original = getBlock(f.meetingId, f.sharedRoot);
 
-    expectWorkingReferences(f.sharedRoot);
+    expectMeetingAt(f, 1);
     expect(handleBlockDrop({ editor: f.editor, sourceBlockId: f.meetingId, targetBlockId: f.afterId, edge: 'bottom' })).toBe(true);
-    expectWorkingReferences(f.sharedRoot);
-    expect(getBlock(f.meetingId, f.sharedRoot)).toBeUndefined();
-    f.sourceIds.forEach((id) => expect(getBlock(id, f.sharedRoot)).toBeUndefined());
-    const moved = currentMeeting(f.sharedRoot);
+    expectMeetingAt(f, 2);
+    expect(getBlock(f.meetingId, f.sharedRoot)).toBe(original);
 
-    expect(handleBlockDrop({ editor: f.editor, sourceBlockId: moved.blockId!, targetBlockId: f.beforeId, edge: 'top' })).toBe(true);
-    expectWorkingReferences(f.sharedRoot);
+    expect(handleBlockDrop({ editor: f.editor, sourceBlockId: f.meetingId, targetBlockId: f.beforeId, edge: 'top' })).toBe(true);
+    expectMeetingAt(f, 0);
     // References remain valid after saving and reopening the collaborative document.
     const reopened = new Y.Doc();
 
     docs.push(reopened);
     Y.applyUpdate(reopened, Y.encodeStateAsUpdate(f.doc));
-    expectWorkingReferences(reopened.getMap(YjsEditorKey.data_section) as YSharedRoot);
+    expectMeetingAt(f, 0, reopened.getMap(YjsEditorKey.data_section) as YSharedRoot);
   });
 
   it('keeps references when dragging an ancestor containing the transcript block', () => {
     const f = fixture(true);
 
     expect(handleBlockDrop({ editor: f.editor, sourceBlockId: f.containerId, targetBlockId: f.afterId, edge: 'bottom' })).toBe(true);
-    expectWorkingReferences(f.sharedRoot);
-    expect(getBlock(f.meetingId, f.sharedRoot)).toBeUndefined();
+    expectMeetingAt(f, 2);
   });
 
   it('preserves imported sections whose child relation ID differs from their block ID', () => {
@@ -139,13 +151,11 @@ describe('AI transcript references after dragging or duplicating', () => {
     const undo = new Y.UndoManager(f.sharedRoot, { trackedOrigins: new Set([CollabOrigin.LocalManual]) });
 
     handleBlockDrop({ editor: f.editor, sourceBlockId: f.meetingId, targetBlockId: f.afterId, edge: 'bottom' });
-    expectWorkingReferences(f.sharedRoot);
+    expectMeetingAt(f, 2);
     undo.undo();
-    expectWorkingReferences(f.sharedRoot);
-    expect(currentMeeting(f.sharedRoot).blockId).toBe(f.meetingId);
+    expectMeetingAt(f, 1);
     undo.redo();
-    expectWorkingReferences(f.sharedRoot);
-    expect(currentMeeting(f.sharedRoot).blockId).not.toBe(f.meetingId);
+    expectMeetingAt(f, 2);
     undo.destroy();
   });
 
@@ -157,6 +167,7 @@ describe('AI transcript references after dragging or duplicating', () => {
     updateBlockParent(f.sharedRoot, copy, f.page, 3);
     const copiedMeeting = traverseBlock(copyId, f.sharedRoot)!;
 
+    expect(copyId).not.toBe(f.meetingId);
     expectWorkingReferences(f.sharedRoot, copiedMeeting);
     expectWorkingReferences(f.sharedRoot, traverseBlock(f.meetingId, f.sharedRoot)!);
     meetingSources(copiedMeeting).forEach((source) => expect(f.sourceIds).not.toContain(source.blockId));

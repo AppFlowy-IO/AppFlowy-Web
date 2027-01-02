@@ -17,7 +17,8 @@ const segmenter = typeof Intl.Segmenter === 'function' ? new Intl.Segmenter('zh'
 
 function words(value: string) {
   // Omit an entire address or URL before splitting so even its individual components stay out of discovery.
-  const text = normalize(value).replace(/\S*(?:@|:\/\/)\S*/g, ' ');
+  const text = normalize(value).replace(/\S*(?:@|:\/\/)\S*/g, ' ')
+    .replace(/\b[a-f0-9]{8}(?:-?[a-f0-9]{4}){3}-?[a-f0-9]{12}\b/g, ' ');
   const parts = segmenter ? Array.from(segmenter.segment(text), (part) => part.segment) : text.split(/[^\p{L}\p{N}]+/u);
 
   return parts.filter((term) => /^[\p{L}\p{N}]+$/u.test(term) && /\p{L}/u.test(term) &&
@@ -29,33 +30,45 @@ function candidates(databases: WikiTarget[]) {
     (taskTitle.test(normalize(db.name)) || db.tabs.some((tab) => taskTitle.test(normalize(tab.name)))));
 }
 
+function topicWords(text: string) {
+  // Don't send the prefix of an address or identifier that crosses the input bound.
+  return words(text.length <= 512 ? text : text.slice(0, 512).replace(/\S+$/, ''));
+}
+
 /** Query only task tab views, their containing pages and a few topic words. Never send row or database IDs. */
 export function taskWikiQuery(topic: TaskTopic, databases: WikiTarget[]): { page_ids: string[]; terms: string[] } {
-  const terms = new Set<string>();
-
-  for (const text of [topic.title, ...topic.tasks.slice(0, 20)]) {
-    for (const term of words(text.slice(0, 512))) {
-      if (terms.size === 12) break;
-      terms.add(term);
-    }
-  }
-
-  if (!terms.size) return { page_ids: [], terms: [] };
-  const exclude = new Set([topic.sourceId, ...databases.map((db) => db.id)]);
   const targets = candidates(databases);
-  const tabs = targets.flatMap((db) => db.tabs.map((tab) => tab.id));
-  const parents = targets.map((db) => db.parentId || '');
-  // One large, unrelated catalog must not crowd the actual project out of the lookup.
-  const priority = tabs.length + parents.length <= 32 ? [] : targets.flatMap((db) => {
-    const match = words(db.name).some((word) => terms.has(word));
+  const labels = new Set(targets.flatMap((db) => [...words(db.name), ...db.tabs.flatMap((tab) => words(tab.name))]));
+  const title = topicWords(topic.title);
+  // Prefer the meeting's own project. An incidental task like "publish the release"
+  // shouldn't send us searching every release note when the project is already clear.
+  const all = title.some((word) => labels.has(word)) ? title : [...title, ...topic.tasks.slice(0, 20).flatMap(topicWords)];
+  const unique = [...new Set(all)];
+  const terms = [...unique.filter((word) => labels.has(word)), ...unique.filter((word) => !labels.has(word))].slice(0, 12);
 
-    return db.tabs.filter((tab) => match || words(tab.name).some((word) => terms.has(word))).map((tab) => tab.id);
-  });
+  if (!terms.length) return { page_ids: [], terms: [] };
+  const exclude = new Set([topic.sourceId, topic.privateParentId, ...databases.map((db) => db.id)]);
+  const overlap = (name: string) => new Set(words(name).filter((word) => terms.includes(word))).size;
+  const ranked = targets.flatMap((db) => {
+    const tabs = db.tabs.filter((tab) => tab.id && !exclude.has(tab.id))
+      .map((tab) => ({ id: tab.id, score: overlap(tab.name) })).sort((a, b) => b.score - a.score);
 
-  if (new Set(priority).size > 32) return { page_ids: [], terms: [] };
-  const ids = new Set([...priority, ...tabs, ...parents].filter((id) => id && !exclude.has(id)));
+    if (!tabs.length) return [];
+    return [{ tabs, parent: db.parentId || '', score: Math.max(overlap(db.name), tabs[0].score) }];
+  }).sort((a, b) => b.score - a.score);
 
-  return { page_ids: [...ids].slice(0, 32), terms: [...terms] };
+  // Reserve a slot for each best grid before secondary tabs or incidental
+  // matches. If even the strongest tie cannot fit, never rank a partial tie.
+  const best = ranked.filter((db) => db.score && db.score === ranked[0].score);
+
+  if (new Set(best.map((db) => db.tabs[0].id)).size > 32) return { page_ids: [], terms: [] };
+  const ids = new Set([
+    ...best.map((db) => db.tabs[0].id), ...best.map((db) => db.parent),
+    ...ranked.map((db) => db.tabs[0].id), ...ranked.flatMap((db) => db.tabs.map((tab) => tab.id)),
+    ...ranked.map((db) => db.parent),
+  ].filter((id) => id && !exclude.has(id)));
+
+  return { page_ids: [...ids].slice(0, 32), terms };
 }
 
 // The wiki reader verifies revisions. Require a complete, single-revision page and current block citations here as well.
@@ -87,6 +100,7 @@ function destinations(page: Page, terms: string[]): string[] {
 
     if (!c || c.source_complete !== true || typeof c.source_revision !== 'string' ||
       !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(c.source_revision) ||
+      c.source_revision === '00000000-0000-0000-0000-000000000000' ||
       (revision && c.source_revision !== revision)) return [];
     revision = c.source_revision;
     if (!['decision', 'action_item'].includes(c.kind) || typeof c.text !== 'string' || c.text.length > 512 ||

@@ -4,7 +4,7 @@ import { draftLines } from './meeting-skill-drafts';
 
 import type { ReviewedTask, TaskMember } from './meeting-task-publish';
 
-const MAX_DATABASE_TASKS = 20;
+export const MAX_DATABASE_TASKS = 20;
 const MAX_ASSIGNEES = 10;
 
 // Cloud rejects all Unicode control characters, including pasted spreadsheet tabs.

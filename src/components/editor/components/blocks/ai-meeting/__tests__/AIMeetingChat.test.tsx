@@ -300,6 +300,37 @@ describe('Private meeting questions', () => {
     }
   });
 
+  it.each([
+    { sourceDomain: 'appflowy.server', httpStatus: 503, code: 99001 },
+    { sourceDomain: 'transport', transportFailure: 'timeout' },
+    { sourceDomain: 'transport', transportFailure: 'network' },
+  ])('keeps the edited review after a temporary source check failure (%j)', async (failure) => {
+    const { draft } = await reviewSummary();
+    const confirm = screen.getByRole('button', { name: skills.replace });
+
+    client.checkSource.mockRejectedValueOnce(failure);
+    fireEvent.click(confirm);
+    expect((await screen.findByRole('alert')).textContent).toBe(translations.document.aiMeeting.chat.checkFailed);
+    expect(screen.getByDisplayValue('Edited summary')).toBe(draft);
+    expect(mockApply).not.toHaveBeenCalled();
+
+    fireEvent.click(confirm);
+    await screen.findByText(skills.updated);
+    expect(client.checkSource).toHaveBeenCalledTimes(2);
+    expect(mockApply).toHaveBeenCalledTimes(1);
+    expect(mockApply).toHaveBeenCalledWith('Edited summary');
+  });
+
+  it.each(['stale', 'revoked'])('discards the edited review when its source is %s', async (reason) => {
+    await reviewSummary();
+    if (reason === 'stale') client.checkSource.mockResolvedValueOnce(false);
+    else client.checkSource.mockRejectedValueOnce({ sourceDomain: 'http', httpStatus: 403 });
+    fireEvent.click(screen.getByRole('button', { name: skills.replace }));
+    expect((await screen.findByRole('alert')).textContent).toBe(translations.document.aiMeeting.chat.unavailable);
+    expect(screen.queryByDisplayValue('Edited summary')).toBeNull();
+    expect(mockApply).not.toHaveBeenCalled();
+  });
+
   it('preserves a review while asking and checks the new history version before saving', async () => {
     const { input, draft } = await reviewSummary();
     let finish!: () => void;
@@ -1370,9 +1401,19 @@ describe('Eva page launcher', () => {
 
   it.each([
     ['meetings', copy.onlyMeetings, copy.meetingsScopeHint, copy.meetingsPrompt],
-    ['page', copy.onlyThisPage, copy.pageScopeHint, copy.pagePrompt],
+    [
+      'page',
+      'This page and links',
+      'Eva can read this page, including meeting notes and transcripts, plus directly linked documents and databases you can access.',
+      copy.pagePrompt,
+    ],
     ['selection', copy.onlySelection, copy.selectionScopeHint, copy.selectionPrompt],
-    ['database', copy.onlyThisView, copy.databaseScopeHint, copy.pagePrompt],
+    [
+      'database',
+      'This view and links',
+      'Eva can read visible rows and fields in this view, plus records and notes linked directly from those rows if you have access.',
+      copy.pagePrompt,
+    ],
     ['meeting', copy.onlyThisMeeting, copy.meetingScopeHint, copy.prompt],
   ])('explains the %s scope on hover, keyboard focus and touch hold', async (kind, caption, hint, prompt) => {
     if (kind === 'meeting') {
