@@ -542,7 +542,7 @@ export const AIMeetingBlock = memo(
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => handleTabChange(index)}
                           className={cn(
-                            'gap-1.5 rounded-200 font-medium transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick',
+                            'gap-1.5 rounded-200 font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-theme-thick',
                             isActive
                               ? 'bg-fill-content-visible hover:bg-fill-content-visible'
                               : 'text-text-secondary'

@@ -423,3 +423,31 @@ test('the compact section picker opens above the editor and accepts a pointer ch
   await expect(notes).toBeHidden();
   await expect(picker).toHaveValue('notes');
 });
+
+test('the selected meeting tab is highlighted in the first frame of the new section', async ({
+  page,
+  integrationsURL,
+}) => {
+  await openMeeting(page, integrationsURL, desktopMeeting({ summary: summaryText, transcript: transcriptText }));
+  await waitForEditor(page);
+  await expect(editor(page).getByText(summaryText)).toBeVisible();
+
+  const { expected, actual } = await tab(page, 'Transcript').evaluate(async (button) => {
+    const colors = (node: Element) => {
+      const { backgroundColor, color } = getComputedStyle(node);
+
+      return { backgroundColor, color };
+    };
+
+    const previous = button.parentElement!.querySelector('[aria-pressed="true"]')!;
+    const expected = [colors(button), colors(previous)];
+
+    button.click();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+    return { expected, actual: [colors(previous), colors(button)] };
+  });
+
+  await expect(editor(page).getByText(transcriptText)).toBeVisible();
+  expect(actual).toEqual(expected);
+});
