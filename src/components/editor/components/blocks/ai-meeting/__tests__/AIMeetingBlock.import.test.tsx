@@ -170,6 +170,23 @@ describe('Flutter transcript block integration', () => {
     expect(screen.getByRole('button', { name: 'Summary' }).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('lets Escape close the open section picker before the surrounding row', () => {
+    renderBlock(meeting({}, ['Summary text', 'Notes text', 'Transcript text']));
+    const onEscape = jest.fn();
+
+    document.addEventListener('keydown', onEscape);
+    try {
+      const option = screen.getByRole('option', { name: 'Notes' });
+
+      expect(fireEvent.keyDown(option, { key: 'Escape' })).toBe(true);
+      expect(onEscape).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole('combobox', { name: 'Meeting section' }), { key: 'Escape' });
+      expect(onEscape).toHaveBeenCalledTimes(1);
+    } finally {
+      document.removeEventListener('keydown', onEscape);
+    }
+  });
+
   it('dismisses the language banner in other open blocks in the same workspace', () => {
     renderBlock();
     renderBlock();

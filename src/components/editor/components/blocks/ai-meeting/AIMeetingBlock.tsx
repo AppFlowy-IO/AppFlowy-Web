@@ -508,6 +508,13 @@ export const AIMeetingBlock = memo(
                       value={activeTabKey}
                       onChange={(event) => handleTabChange(event.target.selectedIndex)}
                       onKeyDown={(event) => {
+                        // An open picker focuses its options. Let it handle Escape
+                        // and arrow keys without dismissing the surrounding row.
+                        if (event.target instanceof HTMLOptionElement) {
+                          event.stopPropagation();
+                          return;
+                        }
+
                         // macOS Chromium leaves a closed native picker unchanged on Home and End.
                         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
                         if (event.key !== 'Home' && event.key !== 'End') return;

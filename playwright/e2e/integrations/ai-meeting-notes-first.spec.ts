@@ -397,3 +397,29 @@ test('a narrow meeting uses the Desktop section picker and saves the same tab in
   await expect(tab(page, 'Transcript')).toBeVisible();
   await expect(block).toHaveAttribute('data-ai-meeting-active', 'transcript');
 });
+
+test('the compact section picker opens above the editor and accepts a pointer choice', async ({
+  page,
+  integrationsURL,
+}) => {
+  await openMeeting(page, integrationsURL, desktopMeeting({ summary: summaryText, transcript: transcriptText }));
+  await waitForEditor(page);
+  const block = meeting(page);
+  const picker = block.getByRole('combobox', { name: 'Meeting section' });
+
+  await block.evaluate((node) => { node.style.width = '454px'; });
+  await picker.press('End');
+  await expect(editor(page).getByText(transcriptText)).toBeVisible();
+  await picker.click();
+  const notes = picker.getByRole('option', { name: 'Notes' });
+
+  await expect(notes).toBeVisible();
+  await notes.click();
+  await expect(picker).toHaveValue('notes');
+  await expect.poll(() => savedMeetingData(page)).toMatchObject({ selected_tab_index: 1 });
+  await picker.click();
+  await expect(notes).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(notes).toBeHidden();
+  await expect(picker).toHaveValue('notes');
+});
