@@ -52,6 +52,8 @@ export interface MeetingChatTask {
 
 export interface MeetingChatAnswer {
   tasks?: MeetingChatTask[];
+  /** A server-approved message in the question's language can be shown without citations. */
+  localized_fallback?: boolean;
   /** Keep unrecognized protocol versions readable without enabling actions. */
   outcome?: unknown;
   answer: string;
@@ -132,6 +134,31 @@ function databaseTimezoneParams() {
   } catch {
     // Missing Intl support should not prevent asking about a view.
   }
+}
+
+export interface SuggestionSource {
+  workspaceId: string;
+  sourceId: string;
+  context: 'page' | 'database';
+}
+
+/** Read optional starter questions without saving a chat turn or sending any page text. */
+export async function getMeetingChatSuggestions(source: SuggestionSource, locale: string, signal: AbortSignal) {
+  const params = {
+    context: source.context, source_id: source.sourceId, locale,
+    ...(source.context === 'database' && databaseTimezoneParams()),
+  };
+  const data = await executeAPIRequest<{ suggestions: string[] }>(
+    () => getAxios()?.get(path(source.workspaceId) + '/suggestions', { params, signal, timeout: 10_000 }),
+    privateResponse
+  );
+  const questions = data?.suggestions;
+
+  if (!Array.isArray(questions) || questions.length > 2) return [];
+  return questions.filter((question) =>
+    typeof question === 'string' && question.length <= 2000 && question.trim() && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(question) &&
+    new TextEncoder().encode(question).length <= 2000
+  ).map((question) => question.trim());
 }
 
 function validSource(source: MeetingChatSource, scope: MeetingScope) {

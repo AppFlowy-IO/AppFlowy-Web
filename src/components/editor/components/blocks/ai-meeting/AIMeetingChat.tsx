@@ -28,7 +28,7 @@ import { ChatSubmitControl } from '@/components/chat/components/chat-input/submi
 import { AnswerActivity } from '@/components/chat/components/chat-messages/answer-activity';
 import { HumanQuestionBubble } from '@/components/chat/components/chat-messages/human-question';
 import LoadingDots from '@/components/chat/components/ui/loading-dots';
-import { TemplateLabel } from '@/components/database/components/template/TemplateChoices';
+import { focus, TemplateLabel } from '@/components/database/components/template/TemplateChoices';
 import { useCurrentUserOptional } from '@/components/main/app.hooks';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -63,6 +63,7 @@ interface Props {
   showTab?: (section: TabKey) => void;
   client?: MeetingChatClient;
   onOpenChange?: (open: boolean) => void;
+  renderStarters?: (choose: (question: string) => void, drafting: boolean) => ReactNode;
   renderSkillActions?: (
     skill: MeetingSkill, reply: MeetingChatAnswer, requestId: string, authorize: () => Promise<boolean>,
     freshQuestion?: string
@@ -115,10 +116,25 @@ function ClearHistory({ disabled, onConfirm, description }: { disabled: boolean;
   );
 }
 
-function ChatActionTooltip({ label, children }: { label: string; children: ReactElement }) {
+function ChatActionTooltip({ label, children, longPress, dismissRef }: {
+  label: string;
+  children: ReactElement;
+  longPress?: boolean;
+  dismissRef?: RefObject<(() => void) | null>;
+}) {
   const [open, setOpen] = useState(false);
   const timer = useRef<number>();
+  const schedule = () => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setOpen(true), 500);
+  };
 
+  const dismiss = () => {
+    window.clearTimeout(timer.current);
+    setOpen(false);
+  };
+
+  useImperativeHandle(dismissRef, () => open ? dismiss : null, [open]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   return (
@@ -128,14 +144,18 @@ function ChatActionTooltip({ label, children }: { label: string; children: React
         onFocus={(event) => {
           // Radix applies its delay to hover only. Give keyboard focus the same delay.
           event.preventDefault();
-          if (event.target.matches(':focus-visible')) timer.current = window.setTimeout(() => setOpen(true), 500);
+          if (event.target.matches(':focus-visible')) schedule();
         }}
+        onTouchStart={longPress ? schedule : undefined}
+        onTouchEnd={longPress ? dismiss : undefined}
+        onTouchCancel={longPress ? dismiss : undefined}
+        onTouchMove={longPress ? dismiss : undefined}
         onBlur={() => window.clearTimeout(timer.current)}
         onClick={() => window.clearTimeout(timer.current)}
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent sideOffset={4} className='max-w-xs'>{label}</TooltipContent>
+      <TooltipContent sideOffset={4} className='max-w-xs break-words'>{label}</TooltipContent>
     </Tooltip>
   );
 }
@@ -166,7 +186,6 @@ const chatLabels = {
     // The server supplies a subject prompt or a no-match message when there are no sources.
     insufficient: null,
     partial: 'document.aiMeeting.chat.meetingsPartial',
-    scope: 'document.aiMeeting.chat.onlyMeetings',
     clear: 'document.aiMeeting.chat.meetingsClearDescription',
   },
   page: {
@@ -174,7 +193,6 @@ const chatLabels = {
     asking: 'document.aiMeeting.chat.pageAsking',
     insufficient: 'document.aiMeeting.chat.pageInsufficient',
     partial: 'document.aiMeeting.chat.pagePartial',
-    scope: 'document.aiMeeting.chat.onlyThisPage',
     clear: 'document.aiMeeting.chat.pageClearDescription',
   },
   meeting: {
@@ -182,14 +200,21 @@ const chatLabels = {
     asking: 'document.aiMeeting.chat.asking',
     insufficient: 'document.aiMeeting.chat.insufficient',
     partial: 'document.aiMeeting.chat.partial',
-    scope: 'document.aiMeeting.chat.onlyThisMeeting',
     clear: 'document.aiMeeting.chat.clearDescription',
   },
 } as const;
 
+const scopeLabels = {
+  page: ['onlyThisPage', 'pageScopeHint'],
+  selection: ['onlySelection', 'selectionScopeHint'],
+  meetings: ['onlyMeetings', 'meetingsScopeHint'],
+  meeting: ['onlyThisMeeting', 'meetingScopeHint'],
+  database: ['onlyThisView', 'databaseScopeHint'],
+} as const;
+
 export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIMeetingChat({
   workspaceId, sourceId, meetingBlockId, title, contentRef, showTab, client = meetingChatClient,
-  onOpenChange, renderSkillActions, selectedBlockIds, onRestoreFocus, database = false, openMeetingSource,
+  onOpenChange, renderStarters, renderSkillActions, selectedBlockIds, onRestoreFocus, database = false, openMeetingSource,
 }, ref) {
   const { t } = useTranslation();
   const { open, ownsChat, suspended, width, setOpen } = useMeetingChatPeek();
@@ -199,13 +224,16 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
   const log = useRef<HTMLDivElement | null>(null);
   const { host: historyHost, attach: attachHistory } = useMeetingPortalHost();
   const readingPosition = useRef<{ top: number; focused: HTMLElement | null }>();
-  const name = useCurrentUserOptional()?.name || 'Anonymous';
+  const user = useCurrentUserOptional();
+  const name = user?.name?.trim() || user?.email?.trim() || 'Anonymous';
   const page = meetingBlockId === undefined;
   const selected = !!selectedBlockIds?.length;
   const context = openMeetingSource ? 'meetings' : database ? 'database' : 'page';
   const chat = useMeetingChat(client, workspaceId, sourceId, meetingBlockId, ownsChat, suspended, selectedBlockIds, context);
   const scope = openMeetingSource ? 'meetings' : page ? 'page' : 'meeting';
   const copy = chatLabels[scope];
+  const dismissScopeHint = useRef<(() => void) | null>(null);
+  const [scopeLabel, scopeHint] = scopeLabels[database || chat.embeddedTitle ? 'database' : selected ? 'selection' : scope];
   const prompt = t(selected ? 'document.aiMeeting.chat.selectionPrompt' : copy.prompt);
   const asking = chat.pending === 'asking';
   const lengthErrorId = useId();
@@ -322,7 +350,7 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
     return (
       <div key={id} className='chat-message flex min-w-0 flex-col gap-2'>
         <HumanQuestionBubble name={name}>{question}</HumanQuestionBubble>
-        <Answer text={!copy.insufficient || reply.sources.length || outcome?.kind === 'clarify'
+        <Answer text={!copy.insufficient || reply.sources.length || outcome?.kind === 'clarify' || reply.localized_fallback === true
           ? reply.answer : t(copy.insufficient)} />
         {!reply.complete && <p className='text-xs text-text-secondary'>{t(copy.partial)}</p>}
         <div className='flex flex-wrap items-center gap-1.5'>
@@ -392,6 +420,11 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
           onInteractOutside={(event) => event.preventDefault()}
           onEscapeKeyDown={(event) => {
             if (event.isComposing || event.keyCode === 229) event.preventDefault();
+            // The dialog can receive Escape before the nested tooltip.
+            else if (dismissScopeHint.current) {
+              event.preventDefault();
+              dismissScopeHint.current();
+            }
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -442,28 +475,10 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
                 {t('document.aiMeeting.chat.loading')}
               </div>
             )}
-            {!database && !openMeetingSource && chat.turns.length === 0 && !chat.pending && !chat.error && (
-              <div className='flex flex-wrap gap-2'>
-                {(page
-                  ? [t('document.aiMeeting.chat.summarizePage'), t('document.aiMeeting.chat.pageTodos')]
-                  : [t('document.aiMeeting.chat.decisions'), t('document.aiMeeting.chat.followUps')]
-                ).map((suggestion) => (
-                  <Button
-                    key={suggestion}
-                    type='button'
-                    size='sm'
-                    variant='outline'
-                    className='shrink whitespace-normal text-left'
-                    onClick={() => {
-                      chat.setDraft(suggestion);
-                      input.current?.focus();
-                    }}
-                  >
-                    {suggestion}
-                  </Button>
-                ))}
-              </div>
-            )}
+            {open && chat.ready && !pending && !chat.error && !chat.canClear && !chat.turns.length && renderStarters?.((question) => {
+              chat.setDraft(question);
+              input.current?.focus();
+            }, !!chat.draft)}
             {chat.turns.length > 0 && <div ref={attachHistory} />}
             {asking && (
               <div className='chat-message flex min-w-0 flex-col gap-2'>
@@ -507,10 +522,15 @@ export const AIMeetingChat = forwardRef<AIMeetingChatHandle, Props>(function AIM
                 }}
               />
               <div className='flex items-center justify-between gap-2'>
-                <span className='flex min-w-0 items-center gap-1 px-1.5 text-xs text-text-secondary'>
-                  <LockIcon className='h-4 w-4 shrink-0' aria-hidden />
-                  {t(selected ? 'document.aiMeeting.chat.onlySelection' : copy.scope)}
-                </span>
+                <ChatActionTooltip label={t(`document.aiMeeting.chat.${scopeHint}`)} longPress dismissRef={dismissScopeHint}>
+                  <span
+                    tabIndex={0}
+                    className={`${focus} flex min-w-0 cursor-help select-none items-center gap-1 rounded-100 px-1.5 text-xs text-text-secondary hover:bg-fill-content-hover focus-visible:bg-fill-content-hover`}
+                  >
+                    <LockIcon className='h-4 w-4 shrink-0' aria-hidden />
+                    {t(`document.aiMeeting.chat.${scopeLabel}`)}
+                  </span>
+                </ChatActionTooltip>
                 {asking ? (
                   <ChatActionTooltip label={t('button.cancel')}>
                     <span className='inline-flex shrink-0'>

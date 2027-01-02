@@ -33,6 +33,7 @@ import {
   parseSpeakerInfoMap,
 } from './ai-meeting.utils';
 import { AIMeetingChat, type AIMeetingChatHandle } from './AIMeetingChat';
+import { ChatStarters } from './ChatStarters';
 import {
   AIMeetingErrorBanner,
   AIMeetingImportActions,
@@ -491,6 +492,7 @@ export const AIMeetingBlock = memo(
                   key={`chat:${chatKey}`}
                   ref={chatRef}
                   onOpenChange={setChatOpen}
+                  renderStarters={(choose) => <ChatStarters content={node} choose={choose} />}
                   renderSkillActions={(skill, reply, requestId, authorize, question) => (
                     <MeetingSkillActions
                       key={requestId}

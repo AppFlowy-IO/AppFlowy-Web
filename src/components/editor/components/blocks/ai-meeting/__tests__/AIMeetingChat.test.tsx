@@ -1,12 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createRef, type ComponentProps } from 'react';
-import { createEditor, Editor } from 'slate';
-import { ReactEditor } from 'slate-react';
+import { createEditor, Editor, Transforms } from 'slate';
+import { Editable, ReactEditor, Slate, withReact } from 'slate-react';
 
 import translations from '@/@types/translations/en.json';
+import * as chatApi from '@/application/services/js-services/http/meeting-chat-api';
 import { type MeetingChatAnswer, type MeetingChatClient, meetingChatClient } from '@/application/services/js-services/http/meeting-chat-api';
 import type { YjsEditor } from '@/application/slate-yjs';
-import { ViewLayout } from '@/application/types';
+import { BlockType, ViewLayout, YjsEditorKey } from '@/application/types';
 import Help from '@/components/_shared/help/Help';
 import * as ViewIcons from '@/components/_shared/view-icon/ViewIcon';
 import { MeetingChatPeekProvider, useMeetingChatWidth } from '@/components/app/contexts/MeetingChatPeek';
@@ -18,9 +19,15 @@ import { AIMeetingChat, type AIMeetingChatHandle } from '../AIMeetingChat';
 import { MeetingSkillActions } from '../MeetingSkillActions';
 import { PageEva } from '../PageEva';
 
-const mockT = (key: string) => key.split('.').reduce<unknown>(
-  (current, part) => (current as Record<string, unknown>)?.[part], translations
-);
+const mockT = (key: string, options?: { name?: string; heading?: string }) => {
+  const value = key.split('.').reduce<unknown>(
+    (current, part) => (current as Record<string, unknown>)?.[part], translations
+  );
+
+  if (typeof value !== 'string') return value;
+  if (options?.name) return value.replace('{{name}}', options.name);
+  return options?.heading ? value.replace('{{heading}}', options.heading) : value;
+};
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }));
 
@@ -86,6 +93,15 @@ afterAll(() => {
 function open() {
   fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }));
   return screen.getByRole('textbox', { name: 'Ask about this meeting' });
+}
+
+function readyInput(name: string) {
+  return waitFor(() => {
+    const input = screen.getByRole<HTMLTextAreaElement>('textbox', { name });
+
+    expect(input.readOnly).toBe(false);
+    return input;
+  });
 }
 
 function mount(props: Partial<ComponentProps<typeof AIMeetingChat>> = {}) {
@@ -497,14 +513,15 @@ describe('Private meeting questions', () => {
       expect(screen.getByText(savedTurn.question)).toBeTruthy();
       act(() => channel.onmessage(new MessageEvent('message', { data: 'cleared' })));
       expect(screen.queryByText(savedTurn.question)).toBeNull();
-      await screen.findByText(translations.document.aiMeeting.chat.decisions);
+      await readyInput(translations.document.aiMeeting.chat.prompt);
       expect(client.history).toHaveBeenCalledTimes(2);
       expect(channel.postMessage).not.toHaveBeenCalled();
       send(input);
       await screen.findByText(reply.answer);
       fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
       fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Clear' }));
-      await screen.findByText(translations.document.aiMeeting.chat.decisions);
+      await readyInput(translations.document.aiMeeting.chat.prompt);
+      expect(screen.queryByText(reply.answer)).toBeNull();
       expect(channel.postMessage.mock.calls).toEqual([['cleared']]);
       unmount();
       expect(channel.close).toHaveBeenCalledTimes(1);
@@ -611,6 +628,16 @@ describe('Private meeting questions', () => {
     expect(await screen.findByText(translations.document.aiMeeting.chat.insufficient)).toBeTruthy();
     expect(screen.queryByText(reply.answer)).toBeNull();
     expect(screen.queryByRole('button', { name: /Transcript/ })).toBeNull();
+  });
+
+  it('restores the approved fallback in the language of the question without enabling citation actions', async () => {
+    const fallback = { ...reply, sources: [], localized_fallback: true, answer: '本次会议中没有相关信息。' };
+
+    client.history.mockResolvedValueOnce({ version: 'v2', turns: [{ ...savedTurn, reply: fallback }] });
+    await setup();
+    expect(await screen.findByText(fallback.answer)).toBeTruthy();
+    expect(screen.queryByText(translations.document.aiMeeting.chat.insufficient)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Copy/ })).toBeNull();
   });
 
   it('never opens another login’s private turns or sends them in a new question', async () => {
@@ -915,6 +942,7 @@ describe('Eva page launcher', () => {
   const launcher = () => screen.getByRole('button', { name: `Eva · ${copy.pageLaunch}` });
 
   beforeEach(() => {
+    jest.spyOn(chatApi, 'getMeetingChatSuggestions').mockResolvedValue([]);
     jest.spyOn(meetingChatClient, 'history').mockImplementation(client.history);
     jest.spyOn(meetingChatClient, 'ask').mockImplementation(client.ask);
     jest.spyOn(meetingChatClient, 'clear').mockImplementation(client.clear);
@@ -1014,10 +1042,112 @@ describe('Eva page launcher', () => {
     send(input, 'What is below the meeting?');
     expect(await screen.findByText(pageReply.answer)).toBeTruthy();
     expect(screen.getByText(copy.scope)).toBeTruthy();
-    expect(screen.getByText(copy.onlyThisPage)).toBeTruthy();
+    expect(screen.getByText(copy.onlyThisPage).tabIndex).toBe(0);
     expect(client.ask.mock.calls[0][1]).toEqual({
       source_id: 'doc', context: 'page', question: 'What is below the meeting?', request_id: expect.any(String), history_version: 'v1',
     });
+  });
+
+  it.each([false, true])('recognizes only explicitly localized uncited answers (database=%s)', async (database) => {
+    const answer = '这里没有找到匹配的记录。';
+
+    client.ask.mockResolvedValueOnce({ ...pageReply, sources: [], localized_fallback: true, answer });
+    client.ask.mockResolvedValueOnce({ ...pageReply, sources: [], localized_fallback: false });
+    render(<MeetingChatPeekProvider><PageEva {...scope} database={database} /></MeetingChatPeekProvider>);
+    fireEvent.click(launcher());
+    const input = await readyInput(copy.pagePrompt);
+
+    send(input, '最近更新了什么？');
+    await screen.findByText(answer);
+    send(input, '还有什么？');
+    await screen.findByText(copy.pageInsufficient);
+    expect(screen.queryByText(pageReply.answer)).toBeNull();
+  });
+
+  it('offers an editable speaker question when an empty meeting receives a transcript', async () => {
+    const editor = withReact(createEditor()) as YjsEditor;
+    const paragraph = (blockId: string, text: string) => ({
+      blockId, type: BlockType.Paragraph, children: [{ type: YjsEditorKey.text, children: [{ text }] }],
+    });
+    const meeting = {
+      blockId: 'meeting', type: BlockType.AIMeetingBlock,
+      data: { title: 'Launch review', speaker_info_map: { A: { name: 'Reviewer' } } },
+      children: [
+        { blockId: 'summary', type: BlockType.AIMeetingSummaryBlock, children: [{ text: '' }] },
+        { blockId: 'notes', type: BlockType.AIMeetingNotesBlock, children: [paragraph('note', '')] },
+        { blockId: 'transcript', type: BlockType.AIMeetingTranscriptionBlock, children: [{ text: '' }] },
+      ],
+    };
+
+    render(
+      <MeetingChatPeekProvider>
+        <Slate editor={editor} initialValue={[meeting]}>
+          <Editable readOnly />
+          <PageEva {...scope} editor={editor} />
+        </Slate>
+      </MeetingChatPeekProvider>
+    );
+    fireEvent.click(launcher());
+    const input = await readyInput(copy.pagePrompt);
+
+    expect(within(screen.getByRole('log')).queryAllByRole('button')).toHaveLength(0);
+    await act(async () => {
+      Transforms.insertNodes(editor, {
+        blockId: 'speaker', type: BlockType.AIMeetingSpeakerBlock, data: { speaker_id: 'A' },
+        children: [paragraph('speech', 'I will check the layout of the demo checklist.')],
+      }, { at: [0, 2, 0] });
+    });
+    const question = copy.namedSpeakerSummary.replace('{{name}}', 'Reviewer');
+    const suggestion = await screen.findByRole('button', { name: question });
+
+    expect(chatApi.getMeetingChatSuggestions).not.toHaveBeenCalled();
+    expect(within(screen.getByRole('log')).getAllByRole('button')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: copy.summarizePage })).toBeNull();
+    expect(screen.queryByRole('button', { name: copy.pageTodos })).toBeNull();
+    fireEvent.click(suggestion);
+    expect(input.value).toBe(question);
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: 'What will Reviewer check?' } });
+    expect(input.value).toBe('What will Reviewer check?');
+    expect(client.ask).not.toHaveBeenCalled();
+  });
+
+  it('combines a local heading with one distinct page suggestion and keeps both editable', async () => {
+    const editor = withReact(createEditor()) as YjsEditor;
+    const heading = 'Rollout plan';
+    const local = copy.sectionKeyPoints.replace('{{heading}}', heading);
+    const remote = 'Which decisions did we make about the demo?';
+    const blocks = [
+      { blockId: 'section', type: BlockType.HeadingBlock, children: [{ text: heading }] },
+      { blockId: 'plan', type: BlockType.Paragraph, children: [{ text: 'Ship the demo next week.' }] },
+    ];
+
+    jest.mocked(chatApi.getMeetingChatSuggestions).mockResolvedValue([local, remote]);
+    render(
+      <MeetingChatPeekProvider>
+        <Slate editor={editor} initialValue={blocks}>
+          <Editable readOnly />
+          <PageEva {...scope} editor={editor} />
+        </Slate>
+      </MeetingChatPeekProvider>
+    );
+    expect(chatApi.getMeetingChatSuggestions).not.toHaveBeenCalled();
+    fireEvent.click(launcher());
+    const input = await readyInput(copy.pagePrompt);
+    const button = await screen.findByRole('button', { name: remote });
+
+    expect(within(screen.getByRole('log')).getAllByRole('button').map((item) => item.textContent)).toEqual([local, remote]);
+    expect(chatApi.getMeetingChatSuggestions).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceId: 'workspace', context: 'page', sourceId: 'doc',
+    }), 'en', expect.any(AbortSignal));
+    fireEvent.click(button);
+    expect(input.value).toBe(remote);
+    fireEvent.change(input, { target: { value: 'Ask a different question' } });
+    expect(chatApi.getMeetingChatSuggestions).toHaveBeenCalledTimes(1);
+    expect(client.ask).not.toHaveBeenCalled();
+    await act(async () => { Transforms.removeNodes(editor, { at: [1] }); });
+    expect(within(screen.getByRole('log')).queryAllByRole('button')).toHaveLength(0);
+    expect(input.value).toBe('Ask a different question');
   });
 
   it('keeps private drafts scoped to the meeting but includes page checkboxes in the follow-up skill', async () => {
@@ -1048,7 +1178,7 @@ describe('Eva page launcher', () => {
 
     render(<MeetingChatPeekProvider><PageEva {...scope} meeting={{ id: 'meeting', anchor: document.body, run: onRun }} /></MeetingChatPeekProvider>);
     fireEvent.click(launcher());
-    await screen.findByText(copy.summarizePage);
+    await readyInput(copy.pagePrompt);
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(document.activeElement).toBe(launcher()));
     expect(screen.queryByText(skills.tasks)).toBeNull();
@@ -1074,8 +1204,7 @@ describe('Eva page launcher', () => {
 
     block.scrollIntoView = jest.fn();
     act(() => ref.current?.open());
-    await screen.findByText(copy.summarizePage);
-    send(screen.getByRole('textbox', { name: copy.pagePrompt }));
+    send(await readyInput(copy.pagePrompt));
     fireEvent.click(await screen.findByRole('button', { name: /1 Page/ }));
     await waitFor(() => expect(block.scrollIntoView).toHaveBeenCalledTimes(1));
     expect(client.checkSource).toHaveBeenCalledWith('workspace', expect.objectContaining({
@@ -1088,7 +1217,7 @@ describe('Eva page launcher', () => {
     { from: [0, 0, 0], to: [0, 1, 0, 0], end: 10, text: 'Owner: Annieupdate ETA', ids: ['parent', 'child'] },
     { from: [0, 1, 0, 0], to: [1, 0, 0], end: 0, text: 'update ETA', ids: ['child'] },
   ])('sends exactly the blocks containing highlighted text ($text)', async ({ from, to, end, text, ids }) => {
-    const editor = createEditor() as YjsEditor;
+    const editor = withReact(createEditor()) as YjsEditor;
     const line = (value: string) => ({ type: 'text', textId: value, children: [{ text: value }] });
 
     editor.children = [
@@ -1101,12 +1230,20 @@ describe('Eva page launcher', () => {
     expect(Editor.string(editor, editor.selection)).toBe(text);
     jest.spyOn(ReactEditor, 'isFocused').mockReturnValue(true);
     jest.spyOn(ReactEditor, 'toDOMNode').mockReturnValue(document.createElement('div'));
-    render(<MeetingChatPeekProvider><PageEva {...scope} editor={editor} /></MeetingChatPeekProvider>);
+    render(
+      <MeetingChatPeekProvider>
+        <Slate editor={editor} initialValue={editor.children}>
+          <PageEva {...scope} editor={editor} />
+        </Slate>
+      </MeetingChatPeekProvider>
+    );
     fireEvent.pointerDown(launcher());
     fireEvent.click(launcher());
     const input = await screen.findByRole('textbox', { name: copy.selectionPrompt });
 
     await waitFor(() => expect((input as HTMLTextAreaElement).readOnly).toBe(false));
+    expect(chatApi.getMeetingChatSuggestions).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: copy.summarizePage })).toBeTruthy();
     send(input);
     await screen.findByText(pageReply.answer);
     expect(client.ask.mock.calls[0][1].selected_block_ids).toEqual(ids);
@@ -1209,7 +1346,7 @@ describe('Eva page launcher', () => {
     expect(button.closest('[data-eva-launcher]')?.classList.contains('z-50')).toBe(true);
     expect(dialog.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(button);
-    await screen.findByText(copy.summarizePage);
+    await readyInput(copy.pagePrompt);
     expect(client.history.mock.calls[0][1].source_id).toBe('row');
   });
 
@@ -1223,12 +1360,69 @@ describe('Eva page launcher', () => {
     const { rerender } = render(page(true));
 
     fireEvent.click(launcher());
-    await screen.findByText(copy.summarizePage);
+    await readyInput(copy.pagePrompt);
     expect(client.history.mock.calls[0][1]).toEqual({ source_id: 'row', context: 'page' });
     rerender(page(false));
     fireEvent.click(launcher());
-    await screen.findByText(copy.summarizePage);
+    await readyInput(copy.pagePrompt);
     expect(client.history.mock.calls[1][1]).toEqual({ source_id: 'doc', context: 'page' });
+  });
+
+  it.each([
+    ['meetings', copy.onlyMeetings, copy.meetingsScopeHint, copy.meetingsPrompt],
+    ['page', copy.onlyThisPage, copy.pageScopeHint, copy.pagePrompt],
+    ['selection', copy.onlySelection, copy.selectionScopeHint, copy.selectionPrompt],
+    ['database', copy.onlyThisView, copy.databaseScopeHint, copy.pagePrompt],
+    ['meeting', copy.onlyThisMeeting, copy.meetingScopeHint, copy.prompt],
+  ])('explains the %s scope on hover, keyboard focus and touch hold', async (kind, caption, hint, prompt) => {
+    if (kind === 'meeting') {
+      mount();
+      open();
+    } else {
+      const home = kind === 'meetings';
+
+      render(<MeetingChatPeekProvider>
+        <PageEva
+          {...scope}
+          sourceId={home ? 'workspace' : scope.sourceId}
+          openMeetingSource={home ? jest.fn() : undefined}
+          selectedBlockIds={kind === 'selection' ? ['todo'] : undefined}
+          database={kind === 'database'}
+          readOnly
+        />
+      </MeetingChatPeekProvider>);
+      fireEvent.click(home ? screen.getByRole('button', { name: `Eva · ${copy.meetingsLaunch}` }) : launcher());
+    }
+
+    const input = await readyInput(prompt);
+    const label = screen.getByText(caption);
+
+    expect(label.tabIndex).toBe(0);
+    jest.useFakeTimers();
+    try {
+      fireEvent.pointerMove(label);
+      act(() => { jest.advanceTimersByTime(499); });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      act(() => { jest.advanceTimersByTime(1); });
+      expect(screen.getByRole('tooltip').textContent).toBe(hint);
+      fireEvent.keyDown(input, { key: 'Escape' });
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(input.isConnected).toBe(true);
+
+      act(() => label.focus());
+      act(() => { jest.advanceTimersByTime(500); });
+      expect(label.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id);
+      act(() => input.focus());
+      expect(screen.queryByRole('tooltip')).toBeNull();
+
+      fireEvent.touchStart(label);
+      act(() => { jest.advanceTimersByTime(500); });
+      expect(screen.getByRole('tooltip').textContent).toBe(hint);
+      fireEvent.touchEnd(label);
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('asks from Meetings home only and opens the right row for repeated block IDs', async () => {
@@ -1345,7 +1539,38 @@ describe('Eva page launcher', () => {
     expect(openMeetingSource).not.toHaveBeenCalled();
   });
 
+  it('discards stale database suggestions and offers questions from the current view as drafts only', async () => {
+    let resolveFirst!: (suggestions: string[]) => void;
+    const suggestion = 'What changed in the newest row?';
+    const page = (id: string) => <MeetingChatPeekProvider><PageEva {...scope} database sourceId={id} /></MeetingChatPeekProvider>;
+
+    jest.mocked(chatApi.getMeetingChatSuggestions)
+      .mockReturnValueOnce(new Promise((resolve) => { resolveFirst = resolve; }))
+      .mockResolvedValueOnce([suggestion]);
+    const { rerender } = render(page('tab-one'));
+
+    fireEvent.click(launcher());
+    await readyInput(copy.pagePrompt);
+    const [source, locale, signal] = jest.mocked(chatApi.getMeetingChatSuggestions).mock.calls[0];
+
+    expect(source).toMatchObject({ context: 'database', sourceId: 'tab-one', workspaceId: 'workspace' });
+    expect(locale).toBe('en');
+    rerender(page('tab-two'));
+    expect(signal.aborted).toBe(true);
+    fireEvent.click(launcher());
+    const input = await readyInput(copy.pagePrompt);
+
+    await act(async () => { resolveFirst(['Stale question']); });
+    expect(screen.queryByText('Stale question')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: suggestion }));
+    expect(input.value).toBe(suggestion);
+    expect(chatApi.getMeetingChatSuggestions).toHaveBeenCalledTimes(2);
+    expect(client.ask).not.toHaveBeenCalled();
+    expect(client.history).not.toHaveBeenCalled();
+  });
+
   it('keeps database questions ephemeral and never restores the previous tab’s answer', async () => {
+    jest.mocked(chatApi.getMeetingChatSuggestions).mockRejectedValueOnce(new Error('Suggestions not supported'));
     const page = (id: string) => <MeetingChatPeekProvider><PageEva {...scope} database sourceId={id} /></MeetingChatPeekProvider>;
     const { rerender } = render(page('tab-one'));
 

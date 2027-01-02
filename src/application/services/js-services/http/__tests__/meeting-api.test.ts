@@ -5,7 +5,7 @@ import { Log } from '@/utils/log';
 
 import { getAxios, initAPIService } from '../core';
 import { coordinateMeeting, getMeetingStreamingToken, deleteMeetingTranscript, getMeetingParagraphs, getMeetingTranscript, getMeetingUsage, submitMeetingTranscript, uploadMeetingAudio } from '../meeting-api';
-import { meetingChatClient } from '../meeting-chat-api';
+import { getMeetingChatSuggestions, meetingChatClient } from '../meeting-chat-api';
 
 jest.mock('@/application/session/token', () => ({
   captureTokenSession: jest.fn(() => ({ generation: 1, userId: 'test-user' })),
@@ -42,6 +42,34 @@ describe('Flutter meeting HTTP contract', () => {
   });
   afterEach(() => { http.reset(); storage.reset(); });
   afterAll(() => { http.restore(); storage.restore(); });
+
+  it.each(['page', 'database'] as const)('requests private localized %s suggestions without sending content', async (context) => {
+    const signal = new AbortController().signal;
+    const source = { workspaceId: 'workspace', sourceId: 'tab', context };
+    const question = '最近更新了哪些任务？';
+
+    http.onGet(matchCloudPath('/api/ai/workspace/meeting-chat/suggestions')).reply(200, {
+      code: 0, data: { suggestions: [question] },
+    });
+    await expect(getMeetingChatSuggestions(source, 'zh-CN', signal)).resolves.toEqual([question]);
+    expect(http.history.get[0].params).toEqual({
+      context, source_id: 'tab', locale: 'zh-CN',
+      ...(context === 'database' && { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+    });
+    expect(http.history.get[0].signal).toBe(signal);
+    expect(http.history.post).toHaveLength(0);
+    expect(JSON.stringify(jest.mocked(Log.debug).mock.calls)).not.toContain(question);
+  });
+
+  it('discards malformed, multi-line and oversized suggestions', async () => {
+    const source = { workspaceId: 'workspace', sourceId: 'doc', context: 'page' as const };
+    const signal = new AbortController().signal;
+
+    for (const suggestions of [undefined, 'Question', [false, '  '], ['line\nbreak', '字'.repeat(700)], ['one', 'two', 'three']]) {
+      http.onGet(matchCloudPath('/api/ai/workspace/meeting-chat/suggestions')).replyOnce(200, { code: 0, data: { suggestions } });
+      await expect(getMeetingChatSuggestions(source, 'en', signal)).resolves.toEqual([]);
+    }
+  });
 
   it('posts only identifiers and user questions, never logging the answer or copying it to the source check', async () => {
     const signal = new AbortController().signal;

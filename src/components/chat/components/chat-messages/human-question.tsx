@@ -1,6 +1,5 @@
 import { memo, type ReactNode, useEffect, useState } from 'react';
 
-import { stringToColor } from '@/components/chat/lib/utils';
 import { User } from '@/components/chat/types';
 import type { ChatMention } from '@/components/chat/types/mention';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -51,14 +50,8 @@ export function HumanQuestionBubble({ name, children }: { name: string; children
           {children}
         </div>
       </div>
-      <Avatar className={'h-9 w-9 border border-border'}>
-        <AvatarFallback
-          style={{
-            background: stringToColor(name),
-          }}
-        >
-          {name[0]}
-        </AvatarFallback>
+      <Avatar role='img' aria-label={name} className='h-9 w-9 border border-border'>
+        <AvatarFallback>{name}</AvatarFallback>
       </Avatar>
     </div>
   );

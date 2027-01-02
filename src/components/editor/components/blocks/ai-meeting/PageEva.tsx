@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { isMac } from '@/utils/hotkeys';
 
 import { AIMeetingChat, type AIMeetingChatHandle } from './AIMeetingChat';
+import { ChatStarters, PageStarters } from './ChatStarters';
 import { MeetingSkillActions } from './MeetingSkillActions';
 import { EvaButton, MeetingSkills, type PageMeeting, PageMeetings, type RunMeetingSkill } from './MeetingSkills';
 import { PageDatabaseProvider } from './PageDatabases';
@@ -249,6 +250,17 @@ function PageChat({
         contentRef={content}
         onOpenChange={setOpen}
         onRestoreFocus={restoreFocus}
+        renderStarters={(choose, drafting) => {
+          if (openMeetingSource) return null;
+          const source = { workspaceId, sourceId, context: database ? 'database' as const : 'page' as const };
+
+          if (database) return <ChatStarters choose={choose} drafting={drafting} source={source} />;
+          return editor && (
+            <PageStarters
+              editor={editor} title={title} selection={selection} choose={choose} drafting={drafting} source={source}
+            />
+          );
+        }}
         renderSkillActions={database || openMeetingSource ? undefined : (skill, reply, requestId, authorize, question) => (
           <MeetingSkillActions
             key={requestId}
