@@ -616,6 +616,18 @@
   }
 
   /* All-day events */
+  // FullCalendar measures a resize from the day under the pointer. A handle
+  // centered on a cell boundary can start the drag on the neighboring day.
+  .fc-daygrid-event.fc-h-event:not(.fc-event-selected) {
+    .fc-event-resizer-start {
+      inset-inline: 1px auto;
+    }
+
+    .fc-event-resizer-end {
+      inset-inline: auto 1px;
+    }
+  }
+
   .fc-daygrid-event {
     height: var(--fc-daygrid-event-height) !important;
     min-height: var(--fc-daygrid-event-height) !important;

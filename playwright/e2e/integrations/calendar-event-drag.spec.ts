@@ -35,3 +35,28 @@ test('calendar drag scrolls a clipped next-week day into the widget before dropp
   await expect(page.getByTestId('dropped-date')).toHaveText('2026-11-15');
   await expect(target.locator('.fc-event')).toHaveText(/Customer story: Hooli/);
 });
+
+test('both resize handles start on the date being resized', async ({ page }) => {
+  const event = page.locator('.fc-daygrid-event').filter({ hasText: 'Shift' });
+  const day = (date: string) => page.locator('.fc-daygrid-day[data-date="2026-11-' + date + '"]');
+
+  await expect(event).toBeInViewport({ timeout: 60_000 });
+  await event.hover();
+  for (const [side, date] of [['start', '03'], ['end', '05']]) {
+    const handle = event.locator('.fc-event-resizer-' + side);
+    const bounds = (await day(date).boundingBox())!;
+    const rect = (await handle.boundingBox())!;
+
+    expect.soft(rect.x).toBeGreaterThanOrEqual(bounds.x);
+    expect.soft(rect.x + rect.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+  }
+
+  const start = (await event.locator('.fc-event-resizer-start').boundingBox())!;
+  const target = (await day('02').boundingBox())!;
+
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2, start.y + start.height / 2, { steps: 15 });
+  await page.mouse.up();
+  await expect(day('02').locator('.fc-event')).toHaveText('Shift');
+});
