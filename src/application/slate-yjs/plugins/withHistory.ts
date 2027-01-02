@@ -28,6 +28,16 @@ type UndoManagerUpdatedEventApi = {
   off: (eventName: 'stack-item-updated', handler: (event: HistoryStackEvent) => void) => void;
 };
 
+function rememberSelection(editor: YjsEditor) {
+  const { selection } = editor;
+
+  try {
+    LAST_SELECTION.set(editor, selection && slateRangeToRelativeRange(editor.sharedRoot, editor, selection));
+  } catch {
+    // A selection can outlive the shared text it points to.
+  }
+}
+
 export type YHistoryEditor = YjsEditor & {
   undoManager: Y.UndoManager;
   undo: () => void;
@@ -42,6 +52,15 @@ export const YHistoryEditor = {
       typeof (value as YHistoryEditor).undo === 'function' &&
       typeof (value as YHistoryEditor).redo === 'function'
     );
+  },
+
+  closeGroup(editor: YjsEditor) {
+    if (!YHistoryEditor.isYHistoryEditor(editor)) return;
+    // Two groups can end in one keystroke, before Slate invokes onChange.
+    // Anchor the caret in the flushed text for the next group's undo.
+    editor.flushLocalChanges();
+    rememberSelection(editor);
+    editor.undoManager.stopCapturing();
   },
 
   canUndo(editor: YHistoryEditor) {
@@ -80,21 +99,9 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
 
   const { onChange, applyRemoteEvents } = e;
 
-  const rememberSelection = () => {
-    const selection = e.selection;
-
-    try {
-      const storeSelection = selection && slateRangeToRelativeRange(e.sharedRoot, e, selection);
-
-      LAST_SELECTION.set(e, storeSelection);
-    } catch (e) {
-      //console.error(e);
-    }
-  };
-
   e.onChange = () => {
     onChange();
-    rememberSelection();
+    rememberSelection(e);
   };
 
   e.applyRemoteEvents = (events, transaction) => {
@@ -112,7 +119,7 @@ export function withYHistory<T extends YjsEditor>(editor: T): T & YHistoryEditor
 
     applyRemoteEvents(events, transaction);
     // The caret can only be anchored in the shared text after promotion.
-    if (transaction.origin === LEGACY_TEXT_PROMOTION) rememberSelection();
+    if (transaction.origin === LEGACY_TEXT_PROMOTION) rememberSelection(e);
   };
 
   const handleStackItemChanged = ({ stackItem, changedParentTypes }: HistoryStackEvent) => {

@@ -58,6 +58,49 @@ describe('Markdown conversion history', () => {
     editor.disconnect();
   });
 
+  it.each(['**bold**', '~~gone~~', '_word_', '[docs](https://example.com)'])(
+    'keeps the caret after the full literal %s through undo and redo',
+    async (shortcut) => {
+      const editor = markdown();
+      const source = 'Undo ' + shortcut;
+
+      for (const key of source) {
+        editor.insertText(key);
+        await Promise.resolve();
+      }
+
+      expectSaved(editor);
+      const converted = Node.string(editor);
+
+      expect(converted).not.toBe(source);
+      editor.undo();
+      expect(Node.string(editor)).toBe(source);
+      expect(editor.selection?.focus).toEqual(editor.end([0, 0]));
+      editor.redo();
+      expect(Node.string(editor)).toBe(converted);
+      editor.undo();
+      editor.insertText(' today');
+      expect(Node.string(editor)).toBe(source + ' today');
+      expectSaved(editor);
+      editor.disconnect();
+    }
+  );
+
+  it('keeps the old suffix on the right when a conversion in the middle is undone', async () => {
+    const editor = markdown('Make **one* later');
+    const prefix = 'Make **one';
+
+    editor.select({ path: [0, 0, 0], offset: prefix.length + 1 });
+    await Promise.resolve();
+    editor.insertText('*');
+    await Promise.resolve();
+    editor.undo();
+    editor.insertText('!');
+    expect(Node.string(editor)).toBe('Make **one**! later');
+    expectSaved(editor);
+    editor.disconnect();
+  });
+
   it('keeps conversion separate from earlier text and subsequent typing', () => {
     const editor = markdown('One **two*');
 
